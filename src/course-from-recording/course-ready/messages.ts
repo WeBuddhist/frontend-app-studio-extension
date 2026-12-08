@@ -61,6 +61,11 @@ const messages = defineMessages({
     defaultMessage: 'Open in course outline',
     description: 'Button: go to the course outline in Studio.',
   },
+  addAnother: {
+    id: 'studio-extension.courseFromRecording.ready.addAnother',
+    defaultMessage: 'Add another recording',
+    description: 'Button: upload another teaching recording, to add more sections to this course.',
+  },
 });
 
 export default messages;

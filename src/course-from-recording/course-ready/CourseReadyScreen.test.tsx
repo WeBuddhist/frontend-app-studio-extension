@@ -1,5 +1,6 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import type { CourseDraft, DraftLesson, Job } from '../data/api';
 import CourseReadyScreen from './CourseReadyScreen';
@@ -21,9 +22,15 @@ const draft: CourseDraft = {
   ],
 };
 
-const renderScreen = () => render(
+const onAddAnother = jest.fn();
+
+const renderScreen = (job: Partial<Job> = {}) => render(
   <IntlProvider locale="en">
-    <CourseReadyScreen job={{ id: 'job-1', courseDraft: draft } as unknown as Job} courseId={COURSE_ID} />
+    <CourseReadyScreen
+      job={{ id: 'job-1', courseDraft: draft, ...job } as unknown as Job}
+      courseId={COURSE_ID}
+      onAddAnother={onAddAnother}
+    />
   </IntlProvider>,
 );
 
@@ -49,4 +56,29 @@ it('opens the course outline', () => {
   renderScreen();
   const link = screen.getByRole('link', { name: messages.openOutline.defaultMessage });
   expect(link.getAttribute('href')).toMatch(new RegExp(`/course/${COURSE_ID.replace(/\+/g, '\\+')}$`));
+});
+
+it('numbers the sections after the ones the course already had', () => {
+  renderScreen({ courseContext: { courseName: 'Demo', sections: [{ title: 'ཀ', lessons: [] }, { title: 'ཁ', lessons: [] }] } });
+  expect(screen.getByText('Section 3: ལེའུ་དང་པོ།')).not.toBeNull();
+});
+
+it('shows one section when the author made the recording one section', () => {
+  renderScreen({
+    courseDraft: {
+      ...draft,
+      singleSection: true,
+      sections: [draft.sections[0], { ...draft.sections[1], lessons: [lesson('s2-l1', 'བསྔོ་བ།', 4.6)] }],
+    },
+  });
+
+  expect(screen.getByText('Section 1: སྤྱོད་འཇུག')).not.toBeNull();
+  expect(screen.queryByText(/ལེའུ་དང་པོ།/)).toBeNull();
+  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Lessons3Audio25 min');
+});
+
+it('offers to add another recording', async () => {
+  renderScreen();
+  await userEvent.click(screen.getByRole('button', { name: messages.addAnother.defaultMessage }));
+  expect(onAddAnother).toHaveBeenCalled();
 });

@@ -76,6 +76,17 @@ export interface CourseDraft {
   version: number;
   courseTitle: string;
   sections: DraftSection[];
+  /**
+   * The author's choice: add the recording as one section, titled ``courseTitle``, instead of the suggested
+   * sections (which stay in the draft, to switch back to).
+   */
+  singleSection?: boolean;
+}
+
+/** What the course already had when the suggestion was asked for (empty for a new course). */
+export interface CourseContext {
+  courseName?: string;
+  sections?: { title: string; lessons: { title: string; summary: string }[] }[];
 }
 
 export interface Job {
@@ -104,6 +115,8 @@ export interface Job {
   courseApproved: boolean;
   /** The sections written into the course. */
   courseSections: string[];
+  /** What the course already had, so the new sections are numbered on from it. */
+  courseContext?: CourseContext;
   created: string;
   modified: string;
 }

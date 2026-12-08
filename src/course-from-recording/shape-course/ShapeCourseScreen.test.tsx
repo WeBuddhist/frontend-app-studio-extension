@@ -48,11 +48,11 @@ const job = { id: 'job-1', status: 'course_draft_ready', courseDraft: draft() } 
 
 const onDraftChange = jest.fn();
 
-const renderScreen = () => {
+const renderScreen = (changes: Partial<api.Job> = {}) => {
   const onBuilt = jest.fn();
   const { unmount } = render(
     <IntlProvider locale="en">
-      <ShapeCourseScreen job={job} onBuilt={onBuilt} onDraftChange={onDraftChange} />
+      <ShapeCourseScreen job={{ ...job, ...changes }} onBuilt={onBuilt} onDraftChange={onDraftChange} />
     </IntlProvider>,
   );
   return Object.assign(onBuilt, { unmount });
@@ -259,4 +259,95 @@ it('locks the draft while the course is being created', async () => {
   // Disabled by the fieldset around the draft.
   expect(screen.getByRole('textbox', { name: 'Title of lesson 1' }).matches(':disabled')).toBe(true);
   expect(screen.getByLabelText(text(messages.approved))).toHaveProperty('disabled', true);
+});
+
+describe('a course that already has sections', () => {
+  const courseContext = { courseName: 'Demo', sections: [{ title: 'ཀ', lessons: [] }, { title: 'ཁ', lessons: [] }] };
+
+  it('numbers the new sections after them, and says so', () => {
+    renderScreen({ courseContext });
+
+    expect(screen.getByText('Section 3')).not.toBeNull();
+    expect(screen.getByText('Section 4')).not.toBeNull();
+    expect(screen.getByText('This course already has 2 sections. These are added after them.')).not.toBeNull();
+  });
+
+  it('gives no number to a section with no lesson kept', async () => {
+    const user = userEvent.setup();
+    renderScreen({ courseContext });
+
+    await user.click(within(lessonRow('བསྔོ་བ།')).getByRole('checkbox'));
+
+    expect(screen.getByText('Section 3')).not.toBeNull();
+    expect(screen.queryByText('Section 4')).toBeNull();
+    expect(screen.getByText(text(messages.sectionNotAdded))).not.toBeNull();
+  });
+});
+
+describe('making the recording one section', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const oneSection = () => screen.getByRole('switch', { name: text(messages.oneSection) });
+
+  it('says how many sections SherabAI made, and merges them into one titled with the course title', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    renderScreen();
+    expect(screen.getByText('SherabAI split this recording into 2 sections by theme.')).not.toBeNull();
+
+    await user.click(oneSection());
+
+    expect(screen.getByDisplayValue('སྤྱོད་འཇུག')).not.toBeNull();
+    expect(screen.queryByDisplayValue('ལེའུ་དང་པོ།')).toBeNull();
+    expect(screen.queryByText('Section 2')).toBeNull();
+    expect(screen.getByDisplayValue('བསྔོ་བ།')).not.toBeNull(); // every lesson, in order
+
+    await act(async () => { jest.advanceTimersByTime(800); });
+    // Saved as the author's choice: the suggested sections stay, to switch back to.
+    expect(lastSaved().singleSection).toBe(true);
+    expect(lastSaved().sections).toHaveLength(2);
+  });
+
+  it('renames the one section through the course title, and switches back', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    renderScreen();
+    await user.click(oneSection());
+
+    await user.type(screen.getByDisplayValue('སྤྱོད་འཇུག'), 'ཆེན་མོ།');
+    await act(async () => { jest.advanceTimersByTime(800); });
+    expect(lastSaved().courseTitle).toBe('སྤྱོད་འཇུགཆེན་མོ།');
+
+    await user.click(oneSection());
+    expect(screen.getByDisplayValue('ལེའུ་དང་པོ།')).not.toBeNull();
+    expect(screen.getByText('Section 2')).not.toBeNull();
+  });
+
+  it('can’t be saved without a title', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    renderScreen();
+    await user.click(oneSection());
+
+    await user.clear(screen.getByDisplayValue('སྤྱོད་འཇུག'));
+    await act(async () => { jest.advanceTimersByTime(800); });
+
+    expect(screen.getByRole('status').textContent).toBe(text(messages.problemSectionTitle));
+  });
+
+  it('is only possible for at most fifty kept lessons', () => {
+    const many = Array.from({ length: 51 }, (_, n) => lesson(`l${n}`, `སློབ་ཚན་${n}`, 1));
+    renderScreen({
+      courseDraft: {
+        ...draft(),
+        sections: [{ id: 's1', title: 'ཀ', lessons: many.slice(0, 25) }, { id: 's2', title: 'ཁ', lessons: many.slice(25) }],
+      },
+    });
+
+    expect((oneSection() as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('One section can hold at most 50 lessons. Switch some off to make it one section.')).not.toBeNull();
+  });
+
+  it('isn’t offered when SherabAI made one section', () => {
+    renderScreen({ courseDraft: { ...draft(), sections: [draft().sections[0]] } });
+    expect(screen.queryByRole('switch', { name: text(messages.oneSection) })).toBeNull();
+  });
 });

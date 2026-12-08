@@ -11,7 +11,7 @@ import type {
   CourseDraft, DraftLesson, DraftQuestion, Job,
 } from '../data/api';
 import {
-  DRAFT_LIMITS, lessonMinutes, lessonsOf, totalMinutes,
+  DRAFT_LIMITS, existingSections, lessonMinutes, lessonsOf, shownSections, totalMinutes,
 } from '../data/draft';
 import messages from './messages';
 
@@ -37,6 +37,10 @@ const badQuestion = ({ question, options }: DraftQuestion) => {
 
 /** What stops the draft from being saved (Studio would refuse it), or null. */
 const problemOf = (draft: CourseDraft): Message | null => {
+  if (draft.singleSection && !draft.courseTitle.trim()) { return messages.problemSectionTitle; }
+  if (draft.singleSection && lessonsOf(draft).filter((lesson) => lesson.include).length > DRAFT_LIMITS.sectionLessons) {
+    return messages.problemOneSectionTooBig;
+  }
   if (draft.sections.some((section) => !section.title.trim())) { return messages.problemSectionTitle; }
   if (lessonsOf(draft).some((lesson) => !lesson.title.trim())) { return messages.problemLessonTitle; }
   if (lessonsOf(draft).some((lesson) => lesson.mcq.some(badQuestion))) { return messages.problemQuestion; }
@@ -69,8 +73,9 @@ interface ShapeCourseScreenProps {
 
 /**
  * The course the service suggested, for the author to shape (design step 6): rename sections and lessons,
- * switch lessons off, and edit each lesson's summary, key points and questions. Where a lesson starts and
- * ends can't change here. Changes are saved as the author goes; once the teacher has reviewed the outline,
+ * switch lessons off, and edit each lesson's summary, key points and questions, or make the recording one
+ * section. Sections are numbered as in the course outline, after any the course already has. Where a lesson
+ * starts and ends can't change here. Changes are saved as the author goes; once the teacher has reviewed the outline,
  * "Create draft course" cuts the lesson audio and adds the course to Studio, unpublished.
  */
 const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenProps) => {
@@ -147,10 +152,14 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
     timer.current = setTimeout(() => { save(); }, SAVE_AFTER_MS);
   };
 
-  const setSectionTitle = (sectionId: string, title: string) => change({
-    ...latest.current,
-    sections: latest.current.sections.map((section) => (section.id === sectionId ? { ...section, title } : section)),
-  });
+  const setSectionTitle = (sectionId: string, title: string) => change(latest.current.singleSection
+    // The one section is titled with the course title.
+    ? { ...latest.current, courseTitle: title }
+    : {
+      ...latest.current,
+      sections: latest.current.sections.map((section) => (section.id === sectionId ? { ...section, title } : section)),
+    });
+  const setSingleSection = (singleSection: boolean) => change({ ...latest.current, singleSection });
 
   const updateLesson = (lessonId: string, update: (lesson: DraftLesson) => Partial<DraftLesson>) => change({
     ...latest.current,
@@ -180,6 +189,9 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
   const kept = lessonsOf(draft).filter((lesson) => lesson.include);
   const keptMinutes = totalMinutes(kept);
   const problem = problemOf(draft);
+  const existing = existingSections(job);
+  const sections = shownSections(draft);
+  const tooBigForOne = kept.length > DRAFT_LIMITS.sectionLessons;
 
   const build = async () => {
     setBuildError('');
@@ -381,6 +393,8 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
   };
 
   let lessonNumber = 0;
+  // Only sections with a kept lesson are added, so only they take a number.
+  let sectionNumber = existing;
   let saveText = '';
   if (problem) {
     saveText = intl.formatMessage(problem);
@@ -395,32 +409,63 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
       <header>
         <h2 id="recording-shape-title" className="recording-shape__title">{intl.formatMessage(messages.title)}</h2>
         <p className="recording-shape__intro">{intl.formatMessage(messages.intro)}</p>
+        {existing > 0 && (
+          <p className="recording-shape__intro">{intl.formatMessage(messages.addedAfter, { count: existing })}</p>
+        )}
       </header>
+
+      {/* Only when there is a choice: the suggestion has several sections. */}
+      {draft.sections.length > 1 && (
+        <div className="recording-shape__sectioning">
+          <p className="recording-shape__split">
+            {intl.formatMessage(messages.splitInto, { count: draft.sections.length })}
+          </p>
+          <Form.Switch
+            checked={Boolean(draft.singleSection)}
+            // Switching back is always possible; making one section only within Studio's limit.
+            disabled={building || (!draft.singleSection && tooBigForOne)}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => setSingleSection(event.target.checked)}
+          >
+            {intl.formatMessage(messages.oneSection)}
+          </Form.Switch>
+          {tooBigForOne && (
+            <p className="recording-shape__split-note">
+              {intl.formatMessage(messages.oneSectionTooBig, { max: DRAFT_LIMITS.sectionLessons })}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Locked while the course is being created: a change then would not be in it. */}
       <fieldset disabled={building} className="recording-shape__sections">
-        {draft.sections.map((section, index) => (
-          <div key={section.id} className="recording-shape__section">
-            <Form.Group controlId={`recording-shape-${section.id}`} className="recording-shape__section-head">
-              <Form.Label className="recording-shape__section-label">
-                {intl.formatMessage(messages.sectionLabel, { number: index + 1 })}
-              </Form.Label>
-              <Form.Control
-                lang="bo"
-                value={section.title}
-                maxLength={DRAFT_LIMITS.title}
-                className="recording-shape__section-title"
-                onChange={(event: ChangeEvent<HTMLInputElement>) => setSectionTitle(section.id, event.target.value)}
-              />
-            </Form.Group>
-            <ul className="recording-shape__lessons">
-              {section.lessons.map((lesson) => {
-                lessonNumber += 1;
-                return lessonRow(lesson, lessonNumber);
-              })}
-            </ul>
-          </div>
-        ))}
+        {sections.map((section) => {
+          const added = section.lessons.some((lesson) => lesson.include);
+          if (added) { sectionNumber += 1; }
+          return (
+            <div key={section.id} className="recording-shape__section">
+              <Form.Group controlId={`recording-shape-${section.id}`} className="recording-shape__section-head">
+                <Form.Label className="recording-shape__section-label">
+                  {added
+                    ? intl.formatMessage(messages.sectionLabel, { number: sectionNumber })
+                    : intl.formatMessage(messages.sectionNotAdded)}
+                </Form.Label>
+                <Form.Control
+                  lang="bo"
+                  value={section.title}
+                  maxLength={DRAFT_LIMITS.title}
+                  className="recording-shape__section-title"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setSectionTitle(section.id, event.target.value)}
+                />
+              </Form.Group>
+              <ul className="recording-shape__lessons">
+                {section.lessons.map((lesson) => {
+                  lessonNumber += 1;
+                  return lessonRow(lesson, lessonNumber);
+                })}
+              </ul>
+            </div>
+          );
+        })}
       </fieldset>
 
       <div className="recording-shape__footer">

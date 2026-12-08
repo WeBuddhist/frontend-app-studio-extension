@@ -1,24 +1,30 @@
 import { getConfig } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import { Button, Icon } from '@openedx/paragon';
-import { CheckCircle } from '@openedx/paragon/icons';
+import { Add, CheckCircle } from '@openedx/paragon/icons';
 
 import type { Job } from '../data/api';
-import { keptSections, lessonMinutes, totalMinutes } from '../data/draft';
+import {
+  existingSections, keptSections, lessonMinutes, totalMinutes,
+} from '../data/draft';
 import messages from './messages';
 
 interface CourseReadyScreenProps {
   job: Job;
   courseId: string;
+  /** Upload another recording, to add more sections to the course. */
+  onAddAnother: () => void;
 }
 
 /**
  * The course has been added to Studio as a draft (design step 7): what was added, and the way to the course
  * outline, where the author keeps editing and publishes.
  */
-const CourseReadyScreen = ({ job, courseId }: CourseReadyScreenProps) => {
+const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenProps) => {
   const intl = useIntl();
   const sections = keptSections(job.courseDraft);
+  // Numbered as in the course outline: after the sections the course already had.
+  const firstNumber = existingSections(job) + 1;
   const lessons = sections.flatMap((section) => section.lessons);
   const minutes = totalMinutes(lessons);
 
@@ -50,7 +56,7 @@ const CourseReadyScreen = ({ job, courseId }: CourseReadyScreenProps) => {
         {sections.map((section, index) => (
           <li key={section.id} className="recording-ready__section">
             <span className="recording-ready__section-title" lang="bo">
-              {intl.formatMessage(messages.sectionTitle, { number: index + 1, title: section.title })}
+              {intl.formatMessage(messages.sectionTitle, { number: firstNumber + index, title: section.title })}
             </span>
             <ul className="recording-ready__lessons">
               {section.lessons.map((lesson) => (
@@ -71,6 +77,9 @@ const CourseReadyScreen = ({ job, courseId }: CourseReadyScreenProps) => {
       <div className="recording-ready__actions">
         <Button variant="primary" href={`${getConfig().STUDIO_BASE_URL}/course/${courseId}`}>
           {intl.formatMessage(messages.openOutline)}
+        </Button>
+        <Button variant="outline-primary" iconBefore={Add} onClick={onAddAnother}>
+          {intl.formatMessage(messages.addAnother)}
         </Button>
       </div>
     </section>
