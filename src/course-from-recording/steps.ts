@@ -14,6 +14,13 @@ export const RUNNING_STATUSES: JobStatus[] = [
  * The steps of a recording. With more than one speaker the voices are found and tagged first; with
  * one speaker that is skipped and cleaning comes first. Then the course: shape it, and it is made.
  */
+/**
+ * Statuses in which the course has no recording on its way into it, so another can be added: the last one
+ * is in the course, failed, was started over, or never finished uploading. (Studio refuses a new one
+ * otherwise.)
+ */
+export const FREE_STATUSES: JobStatus[] = ['course_ready', 'failed', 'cancelled', 'uploading'];
+
 export const stepsFor = (multipleSpeakers: boolean): StepKey[] => (
   multipleSpeakers
     ? ['upload', 'findSpeakers', 'tagVoices', 'clean', 'transcribe', 'transcript', 'shape', 'course']

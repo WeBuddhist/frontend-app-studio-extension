@@ -14,7 +14,32 @@ const messages = defineMessages({
   sectionLabel: {
     id: 'studio-extension.courseFromRecording.shape.sectionLabel',
     defaultMessage: 'Section {number}',
-    description: 'Label above a section’s title.',
+    description: 'Label above a section’s title: its number in the course outline.',
+  },
+  sectionNotAdded: {
+    id: 'studio-extension.courseFromRecording.shape.sectionNotAdded',
+    defaultMessage: 'Section · not added, no lesson kept',
+    description: 'Label above the title of a section whose lessons are all switched off.',
+  },
+  addedAfter: {
+    id: 'studio-extension.courseFromRecording.shape.addedAfter',
+    defaultMessage: 'This course already has {count, plural, one {# section} other {# sections}}. These are added after {count, plural, one {it} other {them}}.',
+    description: 'Shown when the recording is added to a course that already has sections.',
+  },
+  splitInto: {
+    id: 'studio-extension.courseFromRecording.shape.splitInto',
+    defaultMessage: 'SherabAI split this recording into {count} sections by theme.',
+    description: 'Above the sections: how many sections the AI suggested for the recording.',
+  },
+  oneSection: {
+    id: 'studio-extension.courseFromRecording.shape.oneSection',
+    defaultMessage: 'Make it one section',
+    description: 'Switch: add every lesson of the recording to one section instead of the suggested ones.',
+  },
+  oneSectionTooBig: {
+    id: 'studio-extension.courseFromRecording.shape.oneSectionTooBig',
+    defaultMessage: 'One section can hold at most {max} lessons. Switch some off to make it one section.',
+    description: 'Why the recording can’t be made one section.',
   },
   include: {
     id: 'studio-extension.courseFromRecording.shape.include',
@@ -144,6 +169,11 @@ const messages = defineMessages({
   problemSectionTitle: {
     id: 'studio-extension.courseFromRecording.shape.problemSectionTitle',
     defaultMessage: 'Every section needs a title.',
+    description: 'Why changes can’t be saved yet.',
+  },
+  problemOneSectionTooBig: {
+    id: 'studio-extension.courseFromRecording.shape.problemOneSectionTooBig',
+    defaultMessage: 'One section can hold at most 50 lessons. Switch some off, or turn off “Make it one section”.',
     description: 'Why changes can’t be saved yet.',
   },
   problemLessonTitle: {

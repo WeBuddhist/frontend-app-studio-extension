@@ -348,16 +348,74 @@ describe('the course', () => {
     expect(mockedApi.saveCourseDraft.mock.calls[0][1].sections[0].lessons[0].title).toBe('སྐྱབས་འགྲོ།ཆེན་པོ།');
   });
 
-  it('shows the finished draft course, and starting over leaves it in the outline', async () => {
-    const user = userEvent.setup();
-    mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({
-      status: 'course_ready', courseDraft, courseApproved: true, courseSections: ['block-v1:s1'],
-    })));
+  const finished = () => runningJob({
+    status: 'course_ready', courseDraft, courseApproved: true, courseSections: ['block-v1:s1'],
+  });
+
+  it('shows the finished draft course, without Start over', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
-    expect(screen.getByText(text(startOverMessages.courseStays))).not.toBeNull();
+    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+  });
+
+  it('adds another recording from the finished course, with an empty form', async () => {
+    const user = userEvent.setup();
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    await user.click(await screen.findByRole('button', { name: text(readyMessages.addAnother) }));
+
+    expect(screen.getByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+    expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull(); // not filled in from the last recording
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepUpload));
+    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+  });
+
+  it('opens the upload form from Studio’s “Add a teaching recording” link', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
+    renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+    expect(await screen.findByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+  });
+
+  describe('when the link is opened while a recording is still on its way in', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps showing that recording once it fails, not an empty form', async () => {
+      mockedApi.getLatestJob
+        .mockResolvedValueOnce(latest(runningJob()))
+        .mockResolvedValueOnce(latest(runningJob({ status: 'failed', statusLabel: 'Failed', error: 'Monlam is down.' })));
+      renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+      expect(await screen.findByText('40%')).not.toBeNull();
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+
+      expect(await screen.findByText(/Monlam is down\./)).not.toBeNull();
+      expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
+    });
+
+    it('keeps showing that recording once it is in the course', async () => {
+      mockedApi.getLatestJob
+        .mockResolvedValueOnce(latest(runningJob({ status: 'writing_course', statusLabel: 'Adding the course' })))
+        .mockResolvedValueOnce(latest(finished()));
+      renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+      expect(await screen.findByRole('heading', { name: text(progressMessages.buildTitle) })).not.toBeNull();
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+
+      expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
+      expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
+    });
+  });
+
+  it('shows a recording still on its way into the course instead of a new form', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(runningJob()));
+    renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+
+    expect(await screen.findByRole('heading', { name: text(progressMessages.transcribeTitle) })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
   });
 
   it('keeps checking while the course is suggested or built', async () => {

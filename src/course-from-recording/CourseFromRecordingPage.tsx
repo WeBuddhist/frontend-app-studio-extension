@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
   Alert, Button, Container, Spinner,
 } from '@openedx/paragon';
 import { RestartAlt } from '@openedx/paragon/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 
 import { apiErrorMessage, getLatestJob } from './data/api';
 import type { Job, LatestJob } from './data/api';
@@ -17,7 +17,9 @@ import type { RecordingChoice } from './start-over/StartOverScreen';
 import startOverMessages from './start-over/messages';
 import CourseReadyScreen from './course-ready/CourseReadyScreen';
 import ShapeCourseScreen from './shape-course/ShapeCourseScreen';
-import { RUNNING_STATUSES, currentStep, stepsFor } from './steps';
+import {
+  FREE_STATUSES, RUNNING_STATUSES, currentStep, stepsFor,
+} from './steps';
 import TagVoicesScreen from './tag-voices/TagVoicesScreen';
 import TranscriptScreen from './transcript/TranscriptScreen';
 import ToolSteps from './ToolSteps';
@@ -45,6 +47,15 @@ const CourseFromRecordingPage = () => {
   });
   // The start over confirmation is open, with this recording choice selected first.
   const [confirmStartOver, setConfirmStartOver] = useState<RecordingChoice | null>(null);
+  // Adding another recording to the course: from "Course ready", or from Studio's link (?add=1).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [addingAnother, setAddingAnother] = useState(searchParams.get('add') === '1');
+  useEffect(() => {
+    // Read once: a reload later shows the course's latest job again.
+    if (searchParams.has('add')) {
+      setSearchParams({}, { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // On the upload screen, the step bar follows the author's answer to "How many people speak?".
   const [uploadMultipleSpeakers, setUploadMultipleSpeakers] = useState(false);
   // A screen's answer from Studio is the newest state of the job. A refetch still under way (e.g. after the
@@ -55,12 +66,24 @@ const CourseFromRecordingPage = () => {
   };
   const showJob = (job: Job) => {
     setConfirmStartOver(null);
+    setAddingAnother(false);
     updateLatest((latest) => latest && { ...latest, job });
   };
 
   const job = latestJob.data?.job ?? null;
+  // Studio's link asks for a new recording, but the course's latest one may still be on its way in: then that
+  // one is shown, and stays shown as it finishes or fails (not swapped for an empty form). Decided once, on the
+  // job as the page first loads it.
+  useEffect(() => {
+    if (!latestJob.isPending && job && !FREE_STATUSES.includes(job.status)) {
+      setAddingAnother(false);
+    }
+  }, [latestJob.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
   // No job yet, an upload that never finished (its page was closed), or a job the author started over.
   const uploading = !job || job.status === 'uploading' || job.status === 'cancelled';
+  // Another recording, once the last one is no longer on its way into the course.
+  const addingNew = addingAnother && (!job || FREE_STATUSES.includes(job.status));
+  const showUpload = uploading || addingNew;
 
   let content;
   if (latestJob.isPending) {
@@ -71,12 +94,18 @@ const CourseFromRecordingPage = () => {
         {apiErrorMessage(latestJob.error, intl.formatMessage(messages.loadError))}
       </Alert>
     );
-  } else if (uploading || !job) {
-    const previous = job?.status === 'cancelled' ? job : null;
+  } else if (showUpload || !job) {
+    const previous = !addingNew && job?.status === 'cancelled' ? job : null;
+    let formKey = 'new';
+    if (previous) {
+      formKey = `${previous.id}-${previous.recordingKept}`;
+    } else if (addingNew) {
+      formKey = 'another';
+    }
     content = (
       <UploadScreen
         // A new form when the job changes, e.g. once the kept recording is deleted.
-        key={previous ? `${previous.id}-${previous.recordingKept}` : 'new'}
+        key={formKey}
         courseId={courseId}
         maxUploadMb={latestJob.data.maxUploadMb}
         previous={previous}
@@ -115,7 +144,7 @@ const CourseFromRecordingPage = () => {
       />
     );
   } else if (job.status === 'course_ready') {
-    content = <CourseReadyScreen job={job} courseId={courseId} />;
+    content = <CourseReadyScreen job={job} courseId={courseId} onAddAnother={() => setAddingAnother(true)} />;
   } else {
     content = (
       <p className="course-from-recording__placeholder">
@@ -133,8 +162,9 @@ const CourseFromRecordingPage = () => {
         <p className="course-from-recording__course">
           {intl.formatMessage(messages.courseLabel, { courseId })}
         </p>
-        {/* On every step after the upload: delete what was made so far and begin again. */}
-        {loaded && !uploading && !confirmStartOver && (
+        {/* On every step after the upload: delete what was made so far and begin again. Not once the course is
+            written: the next recording is added with "Add another recording". */}
+        {loaded && !showUpload && !confirmStartOver && job?.status !== 'course_ready' && (
           <Button
             variant="link"
             size="sm"
@@ -148,8 +178,8 @@ const CourseFromRecordingPage = () => {
       </div>
       {loaded && (
         <ToolSteps
-          steps={stepsFor(uploading || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
-          current={uploading ? 'upload' : currentStep(job)}
+          steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
+          current={showUpload ? 'upload' : currentStep(job)}
         />
       )}
       {content}
