@@ -117,7 +117,7 @@ it('edits a lesson’s questions, key points and reflection questions', async ()
   const user = userEvent.setup();
   renderScreen();
 
-  await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
   const row = lessonRow('སྐྱབས་འགྲོ།');
   await user.click(within(row).getByRole('radio', { name: 'Option 3 is the right answer' }));
   await user.click(within(row).getByRole('button', { name: 'Remove Key point 1' }));
@@ -248,7 +248,7 @@ it('stops at what Studio takes: text lengths, and ten key points', async () => {
   renderScreen();
 
   expect(screen.getByRole('textbox', { name: 'Title of lesson 1' }).getAttribute('maxlength')).toBe('255');
-  await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
   const row = lessonRow('སྐྱབས་འགྲོ།');
   for (let added = 0; added < 8; added += 1) {
     // eslint-disable-next-line no-await-in-loop
@@ -365,7 +365,7 @@ describe('making the recording one section', () => {
 
 describe('practice questions', () => {
   const openLesson = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     return lessonRow('སྐྱབས་འགྲོ།');
   };
 
@@ -452,7 +452,7 @@ describe('reordering by dragging', () => {
   });
 
   const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     return lessonRow('སྐྱབས་འགྲོ།');
   };
 
@@ -525,7 +525,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('asks first, then puts the lesson’s text back, keeping whether it is kept', async () => {
     const user = userEvent.setup();
     renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
 
     // Unchanged: nothing to reset.
@@ -550,7 +550,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('cancelling keeps the changes', async () => {
     const user = userEvent.setup();
     renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await within(row).findByRole('button', { name: text(messages.reset) });
 
@@ -564,7 +564,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('isn’t offered without the suggestion', async () => {
     const user = userEvent.setup();
     renderScreen();
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: text(messages.reset) })).toBeNull();
   });
 });
@@ -677,7 +677,7 @@ describe('a lesson’s transcript', () => {
     // Not loaded until it is asked for.
     expect(global.fetch).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
 
@@ -699,7 +699,7 @@ describe('a lesson’s transcript', () => {
       ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2, start: 0, end: 53,
     };
     renderScreen({ courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL, clean: 'https://s3.example/clean.flac' } });
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
     await within(row).findByText('ཀ་ཁ།');
@@ -721,7 +721,7 @@ describe('a lesson’s transcript', () => {
   it('says so when the transcript can’t be loaded', async () => {
     const user = userEvent.setup();
     renderScreen();
-    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
     expect(within(row).getByText(text(messages.transcriptError))).not.toBeNull();

@@ -111,7 +111,7 @@ interface ShapeCourseScreenProps {
 
 /**
  * The course the service suggested, for the author to shape (design step 6): rename sections and lessons,
- * switch lessons off, and edit each lesson's summary, key points and questions, or make the recording one
+ * switch lessons off, and review each lesson's main content, key points and questions, or make the recording one
  * section. Questions and options can be added, and key points and questions dragged into a new order; a lesson
  * can go back to SherabAI's suggestion, and be listened to or read in the transcript. Sections are numbered as in
  * the course outline, after any the course already has. Where a lesson starts and ends can't change here. Changes
@@ -660,16 +660,17 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // An open lesson's parts, in the order of the course pages they become: the summary and key points (the
+  // An open lesson's parts, in the order of the course pages they become: the main content (the draft's `summary`,
+  // which is the lesson's teaching written out, not a summary of it) and key points (the
   // "Key points" page), the practice questions ("Check") and the reflection questions ("Reflect"). Each part has
   // a heading, a note saying where it goes, and a line above it.
   const lessonFields = (lesson: DraftLesson) => (
     <>
       <Form.Group controlId={`recording-shape-${lesson.id}-summary`} className="recording-shape__part">
         <div className="recording-shape__part-head">
-          <Form.Label className="recording-shape__legend">{partHeading(messages.summary, null)}</Form.Label>
+          <Form.Label className="recording-shape__legend">{partHeading(messages.mainContent, null)}</Form.Label>
           <p id={`recording-shape-${lesson.id}-summary-note`} className="recording-shape__part-note">
-            {intl.formatMessage(messages.summaryNote)}
+            {intl.formatMessage(messages.mainContentNote)}
           </p>
         </div>
         <Form.Control
@@ -757,10 +758,10 @@ const ShapeCourseScreen = ({
             className="recording-shape__toggle"
             iconAfter={isOpen ? ExpandLess : ExpandMore}
             aria-expanded={isOpen}
-            aria-label={isOpen ? undefined : intl.formatMessage(messages.editLesson, { title: lesson.title })}
+            aria-label={isOpen ? undefined : intl.formatMessage(messages.reviewLesson, { title: lesson.title })}
             onClick={() => setOpen(isOpen ? null : lesson.id)}
           >
-            {intl.formatMessage(isOpen ? messages.close : messages.edit)}
+            {intl.formatMessage(isOpen ? messages.close : messages.review)}
           </Button>
         </div>
         {!isOpen && lesson.summary && (

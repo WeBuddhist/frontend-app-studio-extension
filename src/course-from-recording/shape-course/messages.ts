@@ -8,7 +8,7 @@ const messages = defineMessages({
   },
   intro: {
     id: 'studio-extension.courseFromRecording.shape.intro',
-    defaultMessage: 'We suggested lessons from natural breaks in the teaching. Rename them, switch off any you don’t want, and check the summaries and questions. Each lesson becomes four pages in the course: Listen, Key points, Check and Reflect.',
+    defaultMessage: 'SherabAI divided the teaching into lessons at its natural breaks and wrote each one’s content and questions. Review every lesson before creating the course: correct anything that isn’t right, rename lessons, and switch off any you don’t want. Each lesson becomes four pages in the course: Listen, Key points, Check and Reflect.',
     description: 'Explains the Shape your course screen.',
   },
   sectionLabel: {
@@ -56,39 +56,39 @@ const messages = defineMessages({
     defaultMessage: '{minutes} min',
     description: 'How long a lesson’s audio is.',
   },
-  edit: {
-    id: 'studio-extension.courseFromRecording.shape.edit',
-    defaultMessage: 'Edit',
-    description: 'Opens a lesson’s summary and questions.',
+  review: {
+    id: 'studio-extension.courseFromRecording.shape.review',
+    defaultMessage: 'Review',
+    description: 'Opens a lesson’s content and questions, written by SherabAI, for the author to check.',
   },
   close: {
     id: 'studio-extension.courseFromRecording.shape.close',
     defaultMessage: 'Close',
-    description: 'Closes a lesson’s summary and questions.',
+    description: 'Closes a lesson’s content and questions.',
   },
-  editLesson: {
-    id: 'studio-extension.courseFromRecording.shape.editLesson',
-    defaultMessage: 'Edit the lesson “{title}”',
-    description: 'Accessible name of a lesson’s Edit button.',
+  reviewLesson: {
+    id: 'studio-extension.courseFromRecording.shape.reviewLesson',
+    defaultMessage: 'Review the lesson “{title}”',
+    description: 'Accessible name of a lesson’s Review button.',
   },
-  summary: {
-    id: 'studio-extension.courseFromRecording.shape.summary',
-    defaultMessage: 'Summary',
-    description: 'Label of a lesson’s summary.',
+  mainContent: {
+    id: 'studio-extension.courseFromRecording.shape.mainContent',
+    defaultMessage: 'Main content',
+    description: 'Heading of a lesson’s main text: what the lesson teaches, written out (not a summary of it).',
   },
   keyPoints: {
     id: 'studio-extension.courseFromRecording.shape.keyPoints',
     defaultMessage: 'Key points',
     description: 'Heading of a lesson’s key points.',
   },
-  summaryNote: {
-    id: 'studio-extension.courseFromRecording.shape.summaryNote',
-    defaultMessage: 'Opens the lesson’s Key points page, after the learner has listened.',
-    description: 'Under the Summary heading: where the summary appears in the course.',
+  mainContentNote: {
+    id: 'studio-extension.courseFromRecording.shape.mainContentNote',
+    defaultMessage: 'What the lesson teaches, written out. It opens the Key points page, after the learner has listened.',
+    description: 'Under the Main content heading: what it is and where it appears in the course.',
   },
   keyPointsNote: {
     id: 'studio-extension.courseFromRecording.shape.keyPointsNote',
-    defaultMessage: 'Listed under the summary on the Key points page.',
+    defaultMessage: 'Listed under the main content on the Key points page.',
     description: 'Under the Key points heading: where the key points appear in the course.',
   },
   questionsNote: {

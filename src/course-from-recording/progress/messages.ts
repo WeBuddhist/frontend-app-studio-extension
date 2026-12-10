@@ -103,7 +103,7 @@ const messages = defineMessages({
   },
   stageDraftLessons: {
     id: 'studio-extension.courseFromRecording.progress.stageDraftLessons',
-    defaultMessage: 'Drafting summaries and questions',
+    defaultMessage: 'Writing each lesson’s content and questions',
     description: 'Part of suggesting a course.',
   },
   stageCutAudio: {

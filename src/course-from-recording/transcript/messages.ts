@@ -158,7 +158,7 @@ const messages = defineMessages({
   },
   nextStep: {
     id: 'studio-extension.courseFromRecording.transcript.nextStep',
-    defaultMessage: 'When the text reads well, we suggest a course from it: sections, lessons, summaries and questions. You can change all of it before anything is added to the course. The text can’t be corrected after this.',
+    defaultMessage: 'When the text reads well, we suggest a course from it: sections, lessons, and each lesson’s content and questions. You can change all of it before anything is added to the course. The text can’t be corrected after this.',
     description: 'Explains the next step, above the "Suggest a course" button.',
   },
   suggest: {
