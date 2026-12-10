@@ -1,18 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect, useMemo, useRef, useState,
+} from 'react';
 import type { ChangeEvent } from 'react';
+import { camelCaseObject } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
   Alert, Button, Form, Icon, IconButton,
 } from '@openedx/paragon';
-import { Add, Close } from '@openedx/paragon/icons';
+import {
+  Add, ArrowDownward, ArrowUpward, Close, PlayArrow, Stop,
+} from '@openedx/paragon/icons';
 
 import { apiErrorMessage, buildCourse, saveCourseDraft } from '../data/api';
 import type {
-  CourseDraft, DraftLesson, DraftQuestion, Job,
+  CourseDraft, DraftLesson, DraftQuestion, Job, TranscriptLine,
 } from '../data/api';
 import {
   DRAFT_LIMITS, existingSections, lessonMinutes, lessonsOf, shownSections, totalMinutes,
 } from '../data/draft';
+import { clock } from '../data/format';
+import useServiceFile from '../data/useServiceFile';
+import { SPEAKERS } from '../transcript/TranscriptScreen';
 import messages from './messages';
 
 // Changes are saved this long after the author stops typing.
@@ -60,8 +68,37 @@ const forSaving = (draft: CourseDraft): CourseDraft => ({
   })),
 });
 
+/** A new practice question: empty, with four options, the first marked right until the author picks one. */
+const emptyQuestion = (): DraftQuestion => ({
+  question: '', options: ['', '', '', ''], answer: 0, explanation: '',
+});
+
+/** ``items`` with the one at ``from`` moved to ``to``. */
+function moved<T>(items: T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+/** What "Reset to suggestion" puts back: the lesson's text, not whether it is kept. */
+const lessonText = ({
+  title, summary, keyPoints, mcq, reflection,
+}: DraftLesson) => ({
+  title, summary, keyPoints, mcq, reflection,
+});
+const sameText = (a: DraftLesson, b: DraftLesson) => JSON.stringify(lessonText(a)) === JSON.stringify(lessonText(b));
+
+/** How long a part not written down lasts: '45 s', or '2:05'. */
+const partLength = ({ start, end }: TranscriptLine) => {
+  const seconds = Math.round(end - start);
+  return seconds < 60 ? `${seconds} s` : clock(seconds);
+};
+
 interface ShapeCourseScreenProps {
   job: Job;
+  /** The download links expire after an hour; called to fetch fresh ones when the audio won't play. */
+  onLinksExpired: () => void;
   /** Called with the queued job once the author asks for the course to be made. */
   onBuilt: (job: Job) => void;
   /**
@@ -74,11 +111,15 @@ interface ShapeCourseScreenProps {
 /**
  * The course the service suggested, for the author to shape (design step 6): rename sections and lessons,
  * switch lessons off, and edit each lesson's summary, key points and questions, or make the recording one
- * section. Sections are numbered as in the course outline, after any the course already has. Where a lesson
- * starts and ends can't change here. Changes are saved as the author goes; once the teacher has reviewed the outline,
- * "Create draft course" cuts the lesson audio and adds the course to Studio, unpublished.
+ * section. Questions and options can be added, and items reordered; a lesson can go back to SherabAI's suggestion,
+ * and be listened to or read in the transcript. Sections are numbered as in the course outline, after any the
+ * course already has. Where a lesson starts and ends can't change here. Changes are saved as the author goes; once
+ * the teacher has reviewed the outline, "Create draft course" cuts the lesson audio and adds the course to Studio,
+ * unpublished.
  */
-const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenProps) => {
+const ShapeCourseScreen = ({
+  job, onLinksExpired, onBuilt, onDraftChange,
+}: ShapeCourseScreenProps) => {
   const intl = useIntl();
   const [draft, setDraft] = useState<CourseDraft>(job.courseDraft as CourseDraft);
   const [open, setOpen] = useState<string | null>(null);
@@ -87,6 +128,34 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
   const [saveError, setSaveError] = useState('');
   const [buildError, setBuildError] = useState('');
   const [building, setBuilding] = useState(false);
+  const [confirmReset, setConfirmReset] = useState<string | null>(null);
+  const [transcriptOpen, setTranscriptOpen] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
+
+  // SherabAI's suggestion as it was first made, for "Reset to suggestion".
+  const suggestionFile = useServiceFile<object>(job.id, 'suggestion', job.downloads?.courseSuggestion);
+  const suggested = useMemo(() => {
+    const suggestion = suggestionFile.data ? camelCaseObject(suggestionFile.data) as CourseDraft : null;
+    const lessons = (suggestion?.sections ?? []).flatMap((section) => section.lessons);
+    return new Map(lessons.map((lesson) => [lesson.id, lesson]));
+  }, [suggestionFile.data]);
+
+  // The transcript, loaded the first time a lesson's is shown (and shared with the transcript screen's copy).
+  const [wantTranscript, setWantTranscript] = useState(false);
+  const transcript = useServiceFile<TranscriptLine[]>(
+    job.id,
+    'transcript',
+    wantTranscript ? job.downloads?.transcriptJson : undefined,
+  );
+
+  // Listening: one player for the screen, stopped at the end of the lesson being heard. The audio link expires
+  // after an hour; if it has, the page fetches a fresh one and the lesson plays from the start (once: a second
+  // failure is not an expired link).
+  const player = useRef<HTMLAudioElement>(null);
+  const playEnd = useRef<number | null>(null);
+  const wanted = useRef<DraftLesson | null>(null);
+  const refreshed = useRef(false);
+  const clean = job.downloads?.clean;
 
   // Saving: a moment after the last change the latest draft goes to Studio, one save at a time.
   const latest = useRef(draft);
@@ -181,10 +250,70 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
     lessonId,
     (lesson) => ({ [field]: lesson[field].filter((_, at) => at !== index) }),
   );
-  const updateQuestion = (lessonId: string, index: number, update: Partial<DraftQuestion>) => updateLesson(
+  const editQuestion = (
+    lessonId: string,
+    index: number,
+    update: (question: DraftQuestion) => Partial<DraftQuestion>,
+  ) => updateLesson(
     lessonId,
-    (lesson) => ({ mcq: lesson.mcq.map((question, at) => (at === index ? { ...question, ...update } : question)) }),
+    (lesson) => ({
+      mcq: lesson.mcq.map((question, at) => (at === index ? { ...question, ...update(question) } : question)),
+    }),
   );
+  const updateQuestion = (lessonId: string, index: number, update: Partial<DraftQuestion>) => (
+    editQuestion(lessonId, index, () => update)
+  );
+  const addQuestion = (lessonId: string) => updateLesson(
+    lessonId,
+    (lesson) => ({ mcq: [...lesson.mcq, emptyQuestion()] }),
+  );
+  const addOption = (lessonId: string, index: number) => editQuestion(
+    lessonId,
+    index,
+    (question) => ({ options: [...question.options, ''] }),
+  );
+  // Never the right answer's option (its button is disabled), so the right answer stays on the same text.
+  const removeOption = (lessonId: string, index: number, option: number) => editQuestion(
+    lessonId,
+    index,
+    (question) => ({
+      options: question.options.filter((_, at) => at !== option),
+      answer: question.answer > option ? question.answer - 1 : question.answer,
+    }),
+  );
+  const moveItem = (lessonId: string, field: ListField | 'mcq', index: number, by: number) => updateLesson(
+    lessonId,
+    (lesson) => (field === 'mcq'
+      ? { mcq: moved(lesson.mcq, index, index + by) }
+      : { [field]: moved(lesson[field], index, index + by) }),
+  );
+  const resetLesson = (lessonId: string) => {
+    const suggestion = suggested.get(lessonId);
+    if (suggestion) { updateLesson(lessonId, () => lessonText(suggestion)); }
+    setConfirmReset(null);
+  };
+
+  const listen = (lesson: DraftLesson) => {
+    const audio = player.current;
+    if (!audio) { return; }
+    wanted.current = lesson;
+    playEnd.current = lesson.end;
+    audio.currentTime = lesson.start;
+    setPlaying(lesson.id);
+    audio.play().catch(() => {});
+  };
+  useEffect(() => {
+    if (wanted.current && refreshed.current) { listen(wanted.current); }
+  }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onAudioError = () => {
+    if (refreshed.current) {
+      wanted.current = null;
+      setPlaying(null);
+      return;
+    }
+    refreshed.current = true;
+    onLinksExpired();
+  };
 
   const kept = lessonsOf(draft).filter((lesson) => lesson.include);
   const keptMinutes = totalMinutes(kept);
@@ -220,6 +349,30 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
     }
   };
 
+  // ↑ and ↓ for an item of a list: none past either end.
+  const moveButtons = (lesson: DraftLesson, field: ListField | 'mcq', index: number, length: number, name: string) => (
+    <>
+      {index > 0 && (
+        <IconButton
+          src={ArrowUpward}
+          iconAs={Icon}
+          size="sm"
+          alt={intl.formatMessage(messages.moveUp, { item: name })}
+          onClick={() => moveItem(lesson.id, field, index, -1)}
+        />
+      )}
+      {index < length - 1 && (
+        <IconButton
+          src={ArrowDownward}
+          iconAs={Icon}
+          size="sm"
+          alt={intl.formatMessage(messages.moveDown, { item: name })}
+          onClick={() => moveItem(lesson.id, field, index, 1)}
+        />
+      )}
+    </>
+  );
+
   // A list of short texts (key points, reflection questions), each with a Remove button, and an Add button.
   const textList = (lesson: DraftLesson, field: ListField, legend: Message, item: Message, add: Message) => (
     <fieldset className="recording-shape__group">
@@ -239,6 +392,7 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
                 setListItem(lesson.id, field, index, event.target.value)
               )}
             />
+            {moveButtons(lesson, field, index, lesson[field].length, name)}
             <IconButton
               src={Close}
               iconAs={Icon}
@@ -279,6 +433,7 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
               updateQuestion(lesson.id, index, { question: event.target.value })
             )}
           />
+          {moveButtons(lesson, 'mcq', index, lesson.mcq.length, intl.formatMessage(messages.questionItem, { number }))}
           <IconButton
             src={Close}
             iconAs={Icon}
@@ -307,9 +462,33 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
                   options: question.options.map((text, at) => (at === optionIndex ? event.target.value : text)),
                 })}
               />
+              {question.options.length > DRAFT_LIMITS.fewestOptions && (
+                <IconButton
+                  src={Close}
+                  iconAs={Icon}
+                  size="sm"
+                  disabled={question.answer === optionIndex}
+                  alt={intl.formatMessage(
+                    question.answer === optionIndex ? messages.keepRightAnswer : messages.removeOption,
+                    { number: optionIndex + 1, question: number },
+                  )}
+                  onClick={() => removeOption(lesson.id, index, optionIndex)}
+                />
+              )}
             </li>
           ))}
         </ol>
+        {question.options.length < DRAFT_LIMITS.mostOptions && (
+          <Button
+            variant="link"
+            size="sm"
+            iconBefore={Add}
+            className="recording-shape__add"
+            onClick={() => addOption(lesson.id, index)}
+          >
+            {intl.formatMessage(messages.addOption)}
+          </Button>
+        )}
         <Form.Control
           lang="bo"
           value={question.explanation}
@@ -324,8 +503,47 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
     );
   };
 
+  // What was said in the lesson, read-only: the author's corrections in, the parts not written down as short rows.
+  const transcriptPanel = (lesson: DraftLesson) => {
+    if (transcript.isError || !job.downloads?.transcriptJson) {
+      return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptError)}</p>;
+    }
+    if (!transcript.data) {
+      return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptLoading)}</p>;
+    }
+    const edits = job.transcriptEdits ?? {};
+    return (
+      <ol className="recording-shape__transcript">
+        {transcript.data.slice(lesson.firstLine, lesson.lastLine + 1).map((line, at) => {
+          const index = lesson.firstLine + at;
+          if (line.text === null) {
+            const speaker = SPEAKERS[line.speaker];
+            return (
+              <li key={index} className="recording-shape__transcript-line recording-shape__transcript-line--skipped">
+                <span className="recording-shape__transcript-time">{clock(line.start)}</span>
+                <span>
+                  {intl.formatMessage(messages.transcriptPart, {
+                    speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
+                    duration: partLength(line),
+                  })}
+                </span>
+              </li>
+            );
+          }
+          return (
+            <li key={index} className="recording-shape__transcript-line">
+              <span className="recording-shape__transcript-time">{clock(line.start)}</span>
+              <span lang="bo">{edits[index] ?? line.text}</span>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  };
+
   const lessonRow = (lesson: DraftLesson, number: number) => {
     const isOpen = open === lesson.id;
+    const suggestion = suggested.get(lesson.id);
     const classes = ['recording-shape__lesson', lesson.include ? '' : 'recording-shape__lesson--off'];
     return (
       <li key={lesson.id} className={classes.filter(Boolean).join(' ')}>
@@ -349,6 +567,17 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
               updateLesson(lesson.id, () => ({ title: event.target.value }))
             )}
           />
+          {clean && (
+            <IconButton
+              src={playing === lesson.id ? Stop : PlayArrow}
+              iconAs={Icon}
+              size="sm"
+              alt={playing === lesson.id
+                ? intl.formatMessage(messages.stop)
+                : intl.formatMessage(messages.listen, { title: lesson.title })}
+              onClick={() => (playing === lesson.id ? player.current?.pause() : listen(lesson))}
+            />
+          )}
           <span className="recording-shape__minutes">
             {intl.formatMessage(messages.minutes, { minutes: lessonMinutes(lesson) })}
           </span>
@@ -367,6 +596,41 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
         )}
         {isOpen && (
           <div className="recording-shape__details">
+            <div className="recording-shape__lesson-tools">
+              <Button
+                variant="link"
+                size="sm"
+                aria-expanded={transcriptOpen === lesson.id}
+                onClick={() => {
+                  setWantTranscript(true);
+                  setTranscriptOpen(transcriptOpen === lesson.id ? null : lesson.id);
+                }}
+              >
+                {intl.formatMessage(transcriptOpen === lesson.id ? messages.hideTranscript : messages.showTranscript)}
+              </Button>
+              {suggestion && confirmReset !== lesson.id && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  disabled={sameText(lesson, suggestion)}
+                  onClick={() => setConfirmReset(lesson.id)}
+                >
+                  {intl.formatMessage(messages.reset)}
+                </Button>
+              )}
+            </div>
+            {suggestion && confirmReset === lesson.id && (
+              <div className="recording-shape__confirm" role="group">
+                <span>{intl.formatMessage(messages.resetConfirm)}</span>
+                <Button variant="primary" size="sm" onClick={() => resetLesson(lesson.id)}>
+                  {intl.formatMessage(messages.resetYes)}
+                </Button>
+                <Button variant="tertiary" size="sm" onClick={() => setConfirmReset(null)}>
+                  {intl.formatMessage(messages.resetCancel)}
+                </Button>
+              </div>
+            )}
+            {transcriptOpen === lesson.id && transcriptPanel(lesson)}
             <Form.Group controlId={`recording-shape-${lesson.id}-summary`}>
               <Form.Label className="recording-shape__legend">{intl.formatMessage(messages.summary)}</Form.Label>
               <Form.Control
@@ -384,6 +648,17 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
             <fieldset className="recording-shape__group">
               <legend className="recording-shape__legend">{intl.formatMessage(messages.questions)}</legend>
               {lesson.mcq.map((question, index) => questionEditor(lesson, question, index))}
+              {lesson.mcq.length < DRAFT_LIMITS.items && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  iconBefore={Add}
+                  className="recording-shape__add"
+                  onClick={() => addQuestion(lesson.id)}
+                >
+                  {intl.formatMessage(messages.addQuestion)}
+                </Button>
+              )}
             </fieldset>
             {textList(lesson, 'reflection', messages.reflection, messages.reflectionQuestion, messages.addReflection)}
           </div>
@@ -412,7 +687,27 @@ const ShapeCourseScreen = ({ job, onBuilt, onDraftChange }: ShapeCourseScreenPro
         {existing > 0 && (
           <p className="recording-shape__intro">{intl.formatMessage(messages.addedAfter, { count: existing })}</p>
         )}
+        {clean && <p className="recording-shape__listen-note">{intl.formatMessage(messages.listenNote)}</p>}
       </header>
+
+      {clean && (
+        // Heard a lesson at a time, from its ▶ button; no controls of its own.
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <audio
+          ref={player}
+          preload="none"
+          src={clean}
+          hidden
+          onTimeUpdate={(event) => {
+            if (playEnd.current !== null && event.currentTarget.currentTime >= playEnd.current) {
+              event.currentTarget.pause();
+            }
+          }}
+          onPlaying={() => { wanted.current = null; refreshed.current = false; }}
+          onPause={() => { playEnd.current = null; setPlaying(null); }}
+          onError={onAudioError}
+        />
+      )}
 
       {/* Only when there is a choice: the suggestion has several sections. */}
       {draft.sections.length > 1 && (

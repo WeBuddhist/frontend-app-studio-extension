@@ -216,6 +216,101 @@ const messages = defineMessages({
     defaultMessage: 'The course could not be started just now. Try again in a few minutes.',
     description: 'Error when asking for the course to be made failed.',
   },
+  addQuestion: {
+    id: 'studio-extension.courseFromRecording.shape.addQuestion',
+    defaultMessage: 'Add a question',
+    description: 'Adds an empty practice question to the lesson.',
+  },
+  addOption: {
+    id: 'studio-extension.courseFromRecording.shape.addOption',
+    defaultMessage: 'Add an option',
+    description: 'Adds an empty option to a practice question.',
+  },
+  removeOption: {
+    id: 'studio-extension.courseFromRecording.shape.removeOption',
+    defaultMessage: 'Remove option {number} of question {question}',
+    description: 'Removes one option of a practice question.',
+  },
+  keepRightAnswer: {
+    id: 'studio-extension.courseFromRecording.shape.keepRightAnswer',
+    defaultMessage: 'Option {number} is the right answer. Pick another right answer before removing it.',
+    description: 'Label of the disabled remove button of the option marked as the right answer.',
+  },
+  moveUp: {
+    id: 'studio-extension.courseFromRecording.shape.moveUp',
+    defaultMessage: 'Move {item} up',
+    description: 'Moves a key point, question or reflection question one place up.',
+  },
+  moveDown: {
+    id: 'studio-extension.courseFromRecording.shape.moveDown',
+    defaultMessage: 'Move {item} down',
+    description: 'Moves a key point, question or reflection question one place down.',
+  },
+  questionItem: {
+    id: 'studio-extension.courseFromRecording.shape.questionItem',
+    defaultMessage: 'question {number}',
+    description: 'Names a practice question in the move buttons, e.g. “Move question 2 up”.',
+  },
+  reset: {
+    id: 'studio-extension.courseFromRecording.shape.reset',
+    defaultMessage: 'Reset to suggestion',
+    description: 'Puts the lesson back as SherabAI suggested it.',
+  },
+  resetConfirm: {
+    id: 'studio-extension.courseFromRecording.shape.resetConfirm',
+    defaultMessage: 'Discard your changes to this lesson and go back to SherabAI’s suggestion?',
+    description: 'Asks before resetting a lesson.',
+  },
+  resetYes: {
+    id: 'studio-extension.courseFromRecording.shape.resetYes',
+    defaultMessage: 'Reset',
+    description: 'Confirms resetting a lesson.',
+  },
+  resetCancel: {
+    id: 'studio-extension.courseFromRecording.shape.resetCancel',
+    defaultMessage: 'Cancel',
+    description: 'Keeps the lesson as it is.',
+  },
+  listen: {
+    id: 'studio-extension.courseFromRecording.shape.listen',
+    defaultMessage: 'Listen to “{title}”',
+    description: 'Plays the lesson’s part of the recording.',
+  },
+  stop: {
+    id: 'studio-extension.courseFromRecording.shape.stop',
+    defaultMessage: 'Stop',
+    description: 'Stops playing the lesson’s part of the recording.',
+  },
+  listenNote: {
+    id: 'studio-extension.courseFromRecording.shape.listenNote',
+    defaultMessage: '▶ plays a lesson’s part of the recording, teacher and translator together. Its audio in the course may start or end a second differently.',
+    description: 'Explains the play buttons of the lessons.',
+  },
+  showTranscript: {
+    id: 'studio-extension.courseFromRecording.shape.showTranscript',
+    defaultMessage: 'Show transcript',
+    description: 'Shows what was said in the lesson.',
+  },
+  hideTranscript: {
+    id: 'studio-extension.courseFromRecording.shape.hideTranscript',
+    defaultMessage: 'Hide transcript',
+    description: 'Hides the lesson’s transcript.',
+  },
+  transcriptLoading: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptLoading',
+    defaultMessage: 'Loading the transcript…',
+    description: 'While the lesson’s transcript loads.',
+  },
+  transcriptError: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptError',
+    defaultMessage: 'The transcript could not be loaded. Reload the page to try again.',
+    description: 'When the lesson’s transcript could not be loaded.',
+  },
+  transcriptPart: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptPart',
+    defaultMessage: '{speaker} · {duration}',
+    description: 'A part of the lesson that was not written down, e.g. the translator.',
+  },
 });
 
 export default messages;

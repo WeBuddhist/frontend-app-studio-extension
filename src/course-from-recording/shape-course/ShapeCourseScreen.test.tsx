@@ -3,6 +3,7 @@ import {
   act, render, screen, waitFor, within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import * as api from '../data/api';
 import ShapeCourseScreen from './ShapeCourseScreen';
@@ -47,15 +48,25 @@ const draft = (): api.CourseDraft => ({
 const job = { id: 'job-1', status: 'course_draft_ready', courseDraft: draft() } as unknown as api.Job;
 
 const onDraftChange = jest.fn();
+const onLinksExpired = jest.fn();
+
+const screenFor = (value: api.Job, onBuilt: jest.Mock, client: QueryClient) => (
+  <IntlProvider locale="en">
+    <QueryClientProvider client={client}>
+      <ShapeCourseScreen job={value} onLinksExpired={onLinksExpired} onBuilt={onBuilt} onDraftChange={onDraftChange} />
+    </QueryClientProvider>
+  </IntlProvider>
+);
 
 const renderScreen = (changes: Partial<api.Job> = {}) => {
   const onBuilt = jest.fn();
-  const { unmount } = render(
-    <IntlProvider locale="en">
-      <ShapeCourseScreen job={{ ...job, ...changes }} onBuilt={onBuilt} onDraftChange={onDraftChange} />
-    </IntlProvider>,
-  );
-  return Object.assign(onBuilt, { unmount });
+  const client = new QueryClient();
+  const { unmount, rerender } = render(screenFor({ ...job, ...changes }, onBuilt, client));
+  return Object.assign(onBuilt, {
+    unmount,
+    // The page hands the screen a newer copy of the job, e.g. with fresh links.
+    update: (more: Partial<api.Job>) => rerender(screenFor({ ...job, ...changes, ...more }, onBuilt, client)),
+  });
 };
 
 const lessonRow = (title: string) => screen.getByDisplayValue(title).closest('li') as HTMLElement;
@@ -349,5 +360,288 @@ describe('making the recording one section', () => {
   it('isn’t offered when SherabAI made one section', () => {
     renderScreen({ courseDraft: { ...draft(), sections: [draft().sections[0]] } });
     expect(screen.queryByRole('switch', { name: text(messages.oneSection) })).toBeNull();
+  });
+});
+
+describe('practice questions', () => {
+  const openLesson = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    return lessonRow('སྐྱབས་འགྲོ།');
+  };
+
+  it('adds a question, saved once it is filled in', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    const row = await openLesson(user);
+
+    await user.click(within(row).getByRole('button', { name: text(messages.addQuestion) }));
+    // Empty, it can't be saved yet, and the screen says why.
+    expect(screen.getByText(text(messages.problemQuestion))).not.toBeNull();
+
+    await user.type(within(row).getByRole('textbox', { name: 'Question 2' }), 'དྲི་བ་གསར་པ།');
+    for (const [number, option] of [[1, 'ཀ'], [2, 'ཁ'], [3, 'ག'], [4, 'ང']] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      await user.type(within(row).getByRole('textbox', { name: `Question 2, option ${number}` }), option);
+    }
+    await user.click(within(row).getAllByRole('radio', { name: 'Option 3 is the right answer' })[1]);
+
+    await waitFor(() => expect(lastSaved()?.sections[0].lessons[0].mcq).toHaveLength(2), { timeout: 2000 });
+    expect(lastSaved().sections[0].lessons[0].mcq[1]).toEqual({
+      question: 'དྲི་བ་གསར་པ།', options: ['ཀ', 'ཁ', 'ག', 'ང'], answer: 2, explanation: '',
+    });
+  });
+
+  it('stops at ten questions', async () => {
+    const user = userEvent.setup();
+    const many = draft();
+    many.sections[0].lessons[0].mcq = Array.from({ length: 10 }, (_, at) => ({
+      question: `q${at}`, options: ['a', 'b'], answer: 0, explanation: '',
+    }));
+    renderScreen({ courseDraft: many });
+    const row = await openLesson(user);
+    expect(within(row).queryByRole('button', { name: text(messages.addQuestion) })).toBeNull();
+  });
+
+  it('removes and adds options, keeping the same right answer', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    const row = await openLesson(user);
+
+    // The right answer (option 2) can't be removed.
+    expect(within(row).getByRole('button', {
+      name: 'Option 2 is the right answer. Pick another right answer before removing it.',
+    })).toHaveProperty('disabled', true);
+
+    await user.click(within(row).getByRole('button', { name: 'Remove option 1 of question 1' }));
+    // Two options left: none can be removed.
+    expect(within(row).queryByRole('button', { name: /^Remove option/ })).toBeNull();
+
+    await user.click(within(row).getByRole('button', { name: text(messages.addOption) }));
+    await user.type(within(row).getByRole('textbox', { name: 'Question 1, option 3' }), 'ཆོས།');
+
+    await waitFor(() => expect(lastSaved()?.sections[0].lessons[0].mcq[0].options).toHaveLength(3), { timeout: 2000 });
+    const question = lastSaved().sections[0].lessons[0].mcq[0];
+    expect(question.options).toEqual(['དཀོན་མཆོག་གསུམ།', 'བླ་མ།', 'ཆོས།']);
+    expect(question.options[question.answer]).toBe('དཀོན་མཆོག་གསུམ།');
+  });
+
+  it('stops at six options', async () => {
+    const user = userEvent.setup();
+    const many = draft();
+    many.sections[0].lessons[0].mcq[0].options = ['ཀ', 'ཁ', 'ག', 'ང', 'ཅ', 'ཆ'];
+    renderScreen({ courseDraft: many });
+    const row = await openLesson(user);
+    expect(within(row).queryByRole('button', { name: text(messages.addOption) })).toBeNull();
+  });
+});
+
+it('reorders key points, with no move past either end', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+  await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+  const row = lessonRow('སྐྱབས་འགྲོ།');
+
+  expect(within(row).queryByRole('button', { name: 'Move Key point 1 up' })).toBeNull();
+  expect(within(row).queryByRole('button', { name: 'Move Key point 2 down' })).toBeNull();
+  expect(within(row).queryByRole('button', { name: 'Move question 1 up' })).toBeNull(); // the only question
+  await user.click(within(row).getByRole('button', { name: 'Move Key point 1 down' }));
+
+  await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalled(), { timeout: 2000 });
+  expect(lastSaved().sections[0].lessons[0].keyPoints).toEqual(['གནད་གཉིས་པ།', 'གནད་དང་པོ།']);
+});
+
+describe('resetting a lesson to SherabAI’s suggestion', () => {
+  const SUGGESTION_URL = 'https://s3.example/suggestion.json';
+  // The service's own copy, as it wrote it: snake_case.
+  const suggestion = {
+    version: 1,
+    course_title: 'སྤྱོད་འཇུག',
+    sections: draft().sections.map((section) => ({
+      id: section.id,
+      title: section.title,
+      lessons: section.lessons.map((one) => ({
+        id: one.id,
+        title: one.title,
+        include: true,
+        first_line: one.firstLine,
+        last_line: one.lastLine,
+        start: one.start,
+        end: one.end,
+        minutes: one.minutes,
+        summary: one.summary,
+        key_points: one.keyPoints,
+        mcq: one.mcq,
+        reflection: one.reflection,
+      })),
+    })),
+  };
+
+  beforeEach(() => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => suggestion }) as jest.Mock;
+  });
+
+  it('asks first, then puts the lesson’s text back, keeping whether it is kept', async () => {
+    const user = userEvent.setup();
+    renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+
+    // Unchanged: nothing to reset.
+    const reset = await within(row).findByRole('button', { name: text(messages.reset) });
+    expect(reset).toHaveProperty('disabled', true);
+    expect(global.fetch).toHaveBeenCalledWith(SUGGESTION_URL);
+
+    await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
+    await user.click(within(row).getByRole('button', { name: 'Remove Key point 1' }));
+    await user.click(within(row).getByRole('checkbox'));
+    await user.click(within(row).getByRole('button', { name: text(messages.reset) }));
+    expect(within(row).getByText(text(messages.resetConfirm))).not.toBeNull();
+    await user.click(within(row).getByRole('button', { name: text(messages.resetYes) }));
+
+    expect(within(row).getByDisplayValue('སྐྱབས་འགྲོ།')).not.toBeNull();
+    await waitFor(() => expect(lastSaved()?.sections[0].lessons[0].keyPoints).toHaveLength(2), { timeout: 2000 });
+    const saved = lastSaved().sections[0].lessons[0];
+    expect(saved.title).toBe('སྐྱབས་འགྲོ།');
+    expect(saved.include).toBe(false); // still switched off
+  });
+
+  it('cancelling keeps the changes', async () => {
+    const user = userEvent.setup();
+    renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await within(row).findByRole('button', { name: text(messages.reset) });
+
+    await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.reset) }));
+    await user.click(within(row).getByRole('button', { name: text(messages.resetCancel) }));
+
+    expect(within(row).getByDisplayValue('སྐྱབས་འགྲོ།ཆེན་པོ།')).not.toBeNull();
+  });
+
+  it('isn’t offered without the suggestion', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: text(messages.reset) })).toBeNull();
+  });
+});
+
+describe('listening to a lesson', () => {
+  const CLEAN_URL = 'https://s3.example/clean.flac';
+  const listening = (lessons: api.DraftLesson[]) => {
+    const value = draft();
+    value.sections[0].lessons = lessons;
+    return { courseDraft: value, downloads: { clean: CLEAN_URL } };
+  };
+  const second = { ...lesson('s1-l2', 'སེམས་བསྐྱེད།', 2), start: 600, end: 720 };
+
+  beforeEach(() => {
+    jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  });
+
+  it('plays the lesson’s part of the recording and stops at its end', async () => {
+    const user = userEvent.setup();
+    const pause = jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(function stop(this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('pause'));
+    });
+    renderScreen(listening([lesson('s1-l1', 'སྐྱབས་འགྲོ།', 9.4), second]));
+    const audio = document.querySelector('audio') as HTMLAudioElement;
+    expect(audio.getAttribute('src')).toBe(CLEAN_URL);
+    expect(screen.getByText(text(messages.listenNote))).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' }));
+    expect(audio.currentTime).toBe(600);
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('button', { name: text(messages.stop) })).not.toBeNull();
+
+    audio.currentTime = 700;
+    act(() => { audio.dispatchEvent(new Event('timeupdate')); });
+    expect(pause).not.toHaveBeenCalled();
+    audio.currentTime = 720.2;
+    act(() => { audio.dispatchEvent(new Event('timeupdate')); });
+    expect(pause).toHaveBeenCalled();
+    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' })).not.toBeNull();
+  });
+
+  it('gets a fresh link when the old one has expired, and plays the lesson again', async () => {
+    const user = userEvent.setup();
+    const { update } = renderScreen(listening([second]));
+    const audio = document.querySelector('audio') as HTMLAudioElement;
+
+    await user.click(screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' }));
+    act(() => { audio.dispatchEvent(new Event('error')); });
+    expect(onLinksExpired).toHaveBeenCalledTimes(1);
+
+    const play = window.HTMLMediaElement.prototype.play as jest.Mock;
+    play.mockClear();
+    audio.currentTime = 0;
+    update({ downloads: { clean: 'https://s3.example/clean.flac?fresh' } });
+
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(audio.currentTime).toBe(600);
+  });
+
+  it('has no play buttons without the cleaned recording', () => {
+    renderScreen();
+    expect(screen.queryByRole('button', { name: /^Listen to/ })).toBeNull();
+    expect(document.querySelector('audio')).toBeNull();
+  });
+});
+
+describe('a lesson’s transcript', () => {
+  const TRANSCRIPT_URL = 'https://s3.example/transcript.json';
+  const LINES: api.TranscriptLine[] = [
+    {
+      start: 0, end: 4, speaker: 'teacher', text: 'ཀ་ཁ།', warnings: [],
+    },
+    {
+      start: 4, end: 49, speaker: 'translator', text: null, warnings: [],
+    },
+    {
+      start: 49, end: 53, speaker: 'teacher', text: 'ག་ང།', warnings: [],
+    },
+    {
+      start: 53, end: 60, speaker: 'teacher', text: 'Next lesson', warnings: [],
+    },
+  ];
+
+  beforeEach(() => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => LINES }) as jest.Mock;
+  });
+
+  it('shows what was said in the lesson, with the author’s corrections', async () => {
+    const user = userEvent.setup();
+    const value = draft();
+    value.sections[0].lessons[0] = { ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2 };
+    renderScreen({
+      courseDraft: value,
+      downloads: { transcriptJson: TRANSCRIPT_URL },
+      transcriptEdits: { 2: 'ག་ང་ཅ།' },
+    });
+    // Not loaded until it is asked for.
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
+
+    expect(await within(row).findByText('ཀ་ཁ།')).not.toBeNull();
+    expect(within(row).getByText('Translator · 45 s')).not.toBeNull();
+    expect(within(row).getByText('ག་ང་ཅ།')).not.toBeNull(); // corrected
+    expect(within(row).queryByText('Next lesson')).toBeNull(); // another lesson's line
+    expect(global.fetch).toHaveBeenCalledWith(TRANSCRIPT_URL);
+
+    await user.click(within(row).getByRole('button', { name: text(messages.hideTranscript) }));
+    expect(within(row).queryByText('ཀ་ཁ།')).toBeNull();
+  });
+
+  it('says so when the transcript can’t be loaded', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
+    expect(within(row).getByText(text(messages.transcriptError))).not.toBeNull();
   });
 });

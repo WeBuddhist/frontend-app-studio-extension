@@ -139,6 +139,7 @@ const CourseFromRecordingPage = () => {
       <ShapeCourseScreen
         key={job.id}
         job={job}
+        onLinksExpired={() => latestJob.refetch()}
         onBuilt={showJob}
         // Only into the same job: by the time the screen closes, the page may hold a newer one.
         onDraftChange={(courseDraft) => updateLatest((latest) => (

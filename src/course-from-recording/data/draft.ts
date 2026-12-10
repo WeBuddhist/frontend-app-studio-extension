@@ -18,6 +18,9 @@ export const DRAFT_LIMITS = {
   explanation: 2000,
   /** Lessons in one section. */
   sectionLessons: 50,
+  /** Options of a practice question. */
+  fewestOptions: 2,
+  mostOptions: 6,
 };
 
 /** The id of the one section, when the author chose to add the recording as one. */

@@ -39,6 +39,15 @@ export interface SpeakerGroup {
 }
 
 /** A practice question of a lesson: ``answer`` is the index of the right option. */
+/** One line of the service's 3-transcript/transcript.json. ``text`` is null for a part not written down. */
+export interface TranscriptLine {
+  start: number;
+  end: number;
+  speaker: string;
+  text: string | null;
+  warnings: string[];
+}
+
 export interface DraftQuestion {
   question: string;
   options: string[];
