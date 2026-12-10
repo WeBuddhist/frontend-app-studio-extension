@@ -373,6 +373,21 @@ describe('the course', () => {
     expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
   });
 
+  it('opens the upload form when the finished course’s sections have all been deleted since', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest({ ...finished(), sectionNumbers: [null] }));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    expect(await screen.findByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: text(readyMessages.title) })).toBeNull();
+    expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull();
+  });
+
+  it('still shows the finished course while some of its sections are there', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest({ ...finished(), sectionNumbers: [2] }));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+    expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
+  });
+
   it('opens the upload form from Studio’s “Add a teaching recording” link', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
     renderAt(`/course-from-recording/${COURSE_ID}?add=1`);

@@ -9,6 +9,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 
 import { apiErrorMessage, getLatestJob } from './data/api';
 import type { Job, LatestJob } from './data/api';
+import { allSectionsDeleted } from './data/draft';
 import FailedScreen from './failed/FailedScreen';
 import messages from './messages';
 import ProgressScreen from './progress/ProgressScreen';
@@ -81,8 +82,10 @@ const CourseFromRecordingPage = () => {
   }, [latestJob.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
   // No job yet, an upload that never finished (its page was closed), or a job the author started over.
   const uploading = !job || job.status === 'uploading' || job.status === 'cancelled';
-  // Another recording, once the last one is no longer on its way into the course.
-  const addingNew = addingAnother && (!job || FREE_STATUSES.includes(job.status));
+  // Another recording, once the last one is no longer on its way into the course. Also when the last one's
+  // sections have all been deleted from the course since: "Course ready" would show what isn't there.
+  const addingNew = (addingAnother || (job !== null && allSectionsDeleted(job)))
+    && (!job || FREE_STATUSES.includes(job.status));
   const showUpload = uploading || addingNew;
 
   let content;

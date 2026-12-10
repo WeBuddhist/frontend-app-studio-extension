@@ -51,6 +51,11 @@ const messages = defineMessages({
     defaultMessage: 'Draft',
     description: 'Badge: the lesson is not published.',
   },
+  someDeleted: {
+    id: 'studio-extension.courseFromRecording.ready.someDeleted',
+    defaultMessage: '{count, plural, one {# section} other {# sections}} from this recording {count, plural, one {has} other {have}} been deleted from the course since.',
+    description: 'Under the sections the recording added, when the author has deleted some of them in Studio since.',
+  },
   editThere: {
     id: 'studio-extension.courseFromRecording.ready.editThere',
     defaultMessage: 'To change a lesson, open it in the course outline. “Edit with SherabAI” works on these sections too.',

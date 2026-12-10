@@ -45,6 +45,34 @@ export const keptSections = (draft: Partial<CourseDraft>): DraftSection[] => sho
 /** How many sections the course already had: the new ones are numbered after them, as Studio writes them. */
 export const existingSections = (job: Pick<Job, 'courseContext'>): number => job.courseContext?.sections?.length ?? 0;
 
+/**
+ * The sections this job added that are still in the course, each with its number in the outline today (the
+ * author may have moved or deleted some in Studio since). Where Studio didn't say, numbered as they were written:
+ * after the sections the course already had.
+ */
+export const writtenSections = (
+  job: Pick<Job, 'courseDraft' | 'courseContext' | 'sectionNumbers'>,
+): { section: DraftSection; number: number }[] => {
+  const sections = keptSections(job.courseDraft);
+  const numbers = job.sectionNumbers;
+  if (!numbers || numbers.length !== sections.length) {
+    const first = existingSections(job) + 1;
+    return sections.map((section, index) => ({ section, number: first + index }));
+  }
+  return sections.flatMap((section, index) => {
+    const number = numbers[index];
+    return number ? [{ section, number }] : [];
+  });
+};
+
+/** A finished job whose sections have all been deleted from the course since. */
+export const allSectionsDeleted = (job: Pick<Job, 'status' | 'sectionNumbers'>): boolean => (
+  job.status === 'course_ready'
+  && Array.isArray(job.sectionNumbers)
+  && job.sectionNumbers.length > 0
+  && job.sectionNumbers.every((number) => number === null)
+);
+
 /** A lesson's length as shown: whole minutes, at least one. */
 export const lessonMinutes = (lesson: DraftLesson): number => Math.max(1, Math.round(lesson.minutes));
 

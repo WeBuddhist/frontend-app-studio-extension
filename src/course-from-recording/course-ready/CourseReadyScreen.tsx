@@ -5,7 +5,7 @@ import { Add, CheckCircle } from '@openedx/paragon/icons';
 
 import type { Job } from '../data/api';
 import {
-  existingSections, keptSections, lessonMinutes, totalMinutes,
+  keptSections, lessonMinutes, totalMinutes, writtenSections,
 } from '../data/draft';
 import messages from './messages';
 
@@ -22,10 +22,10 @@ interface CourseReadyScreenProps {
  */
 const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenProps) => {
   const intl = useIntl();
-  const sections = keptSections(job.courseDraft);
-  // Numbered as in the course outline: after the sections the course already had.
-  const firstNumber = existingSections(job) + 1;
-  const lessons = sections.flatMap((section) => section.lessons);
+  // Only the sections still in the course, numbered as in its outline today.
+  const sections = writtenSections(job);
+  const deleted = keptSections(job.courseDraft).length - sections.length;
+  const lessons = sections.flatMap(({ section }) => section.lessons);
   const minutes = totalMinutes(lessons);
 
   const stats: [typeof messages.sections, string][] = [
@@ -53,10 +53,10 @@ const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenPro
 
       <h3 className="recording-ready__heading">{intl.formatMessage(messages.outlineHeading)}</h3>
       <ol className="recording-ready__outline">
-        {sections.map((section, index) => (
+        {sections.map(({ section, number }) => (
           <li key={section.id} className="recording-ready__section">
             <span className="recording-ready__section-title" lang="bo">
-              {intl.formatMessage(messages.sectionTitle, { number: firstNumber + index, title: section.title })}
+              {intl.formatMessage(messages.sectionTitle, { number, title: section.title })}
             </span>
             <ul className="recording-ready__lessons">
               {section.lessons.map((lesson) => (
@@ -72,6 +72,9 @@ const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenPro
           </li>
         ))}
       </ol>
+      {deleted > 0 && (
+        <p className="recording-ready__note">{intl.formatMessage(messages.someDeleted, { count: deleted })}</p>
+      )}
 
       <p className="recording-ready__note">{intl.formatMessage(messages.editThere)}</p>
       <div className="recording-ready__actions">

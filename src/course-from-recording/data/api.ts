@@ -115,6 +115,11 @@ export interface Job {
   courseApproved: boolean;
   /** The sections written into the course. */
   courseSections: string[];
+  /**
+   * Once the course is written: where each of those sections is in the course outline today (1 for the first),
+   * or null for one deleted since. Null before, or when Studio couldn't read the outline.
+   */
+  sectionNumbers?: (number | null)[] | null;
   /** What the course already had, so the new sections are numbered on from it. */
   courseContext?: CourseContext;
   created: string;
