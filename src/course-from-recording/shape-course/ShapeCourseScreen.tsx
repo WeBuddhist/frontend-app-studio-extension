@@ -1,14 +1,14 @@
 import {
   useEffect, useMemo, useRef, useState,
 } from 'react';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { camelCaseObject } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
-  Alert, Button, Form, Icon, IconButton,
+  Alert, Button, Form, Icon, IconButton, OverlayTrigger, Tooltip,
 } from '@openedx/paragon';
 import {
-  Add, ArrowDownward, ArrowUpward, Close, PlayArrow, Stop,
+  Add, Close, ExpandLess, ExpandMore, PlayArrow, RestartAlt, Stop,
 } from '@openedx/paragon/icons';
 
 import { apiErrorMessage, buildCourse, saveCourseDraft } from '../data/api';
@@ -22,6 +22,7 @@ import { clock } from '../data/format';
 import useServiceFile from '../data/useServiceFile';
 import { SPEAKERS } from '../transcript/TranscriptScreen';
 import messages from './messages';
+import { SortableList, SortableRow } from './Sortable';
 
 // Changes are saved this long after the author stops typing.
 const SAVE_AFTER_MS = 800;
@@ -111,11 +112,11 @@ interface ShapeCourseScreenProps {
 /**
  * The course the service suggested, for the author to shape (design step 6): rename sections and lessons,
  * switch lessons off, and edit each lesson's summary, key points and questions, or make the recording one
- * section. Questions and options can be added, and items reordered; a lesson can go back to SherabAI's suggestion,
- * and be listened to or read in the transcript. Sections are numbered as in the course outline, after any the
- * course already has. Where a lesson starts and ends can't change here. Changes are saved as the author goes; once
- * the teacher has reviewed the outline, "Create draft course" cuts the lesson audio and adds the course to Studio,
- * unpublished.
+ * section. Questions and options can be added, and key points and questions dragged into a new order; a lesson
+ * can go back to SherabAI's suggestion, and be listened to or read in the transcript. Sections are numbered as in
+ * the course outline, after any the course already has. Where a lesson starts and ends can't change here. Changes
+ * are saved as the author goes; once the teacher has reviewed the outline, "Create draft course" cuts the lesson
+ * audio and adds the course to Studio, unpublished.
  */
 const ShapeCourseScreen = ({
   job, onLinksExpired, onBuilt, onDraftChange,
@@ -129,8 +130,11 @@ const ShapeCourseScreen = ({
   const [buildError, setBuildError] = useState('');
   const [building, setBuilding] = useState(false);
   const [confirmReset, setConfirmReset] = useState<string | null>(null);
-  const [transcriptOpen, setTranscriptOpen] = useState<string | null>(null);
+  // Shown for whichever lesson is open, once the author asks for it.
+  const [showTranscript, setShowTranscript] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
+  // Where in the recording the player is, to the half second, while a lesson plays.
+  const [position, setPosition] = useState(0);
 
   // SherabAI's suggestion as it was first made, for "Reset to suggestion".
   const suggestionFile = useServiceFile<object>(job.id, 'suggestion', job.downloads?.courseSuggestion);
@@ -149,12 +153,13 @@ const ShapeCourseScreen = ({
   );
 
   // Listening: one player for the screen, stopped at the end of the lesson being heard. The audio link expires
-  // after an hour; if it has, the page fetches a fresh one and the lesson plays from the start (once: a second
-  // failure is not an expired link).
+  // after an hour; if it has, the page fetches a fresh one and the lesson plays again from where it was asked to
+  // (once: a second failure is not an expired link).
   const player = useRef<HTMLAudioElement>(null);
   const playEnd = useRef<number | null>(null);
-  const wanted = useRef<DraftLesson | null>(null);
+  const wanted = useRef<{ lesson: DraftLesson, from: number } | null>(null);
   const refreshed = useRef(false);
+  const transcriptList = useRef<HTMLOListElement>(null);
   const clean = job.downloads?.clean;
 
   // Saving: a moment after the last change the latest draft goes to Studio, one save at a time.
@@ -272,7 +277,7 @@ const ShapeCourseScreen = ({
     index,
     (question) => ({ options: [...question.options, ''] }),
   );
-  // Never the right answer's option (its button is disabled), so the right answer stays on the same text.
+  // Never the right answer's option (it has no button), so the right answer stays on the same text.
   const removeOption = (lessonId: string, index: number, option: number) => editQuestion(
     lessonId,
     index,
@@ -293,17 +298,19 @@ const ShapeCourseScreen = ({
     setConfirmReset(null);
   };
 
-  const listen = (lesson: DraftLesson) => {
+  /** Plays the lesson from ``from`` (its start, or a transcript line's) to its end. */
+  const listen = (lesson: DraftLesson, from = lesson.start) => {
     const audio = player.current;
     if (!audio) { return; }
-    wanted.current = lesson;
+    wanted.current = { lesson, from };
     playEnd.current = lesson.end;
-    audio.currentTime = lesson.start;
+    audio.currentTime = from;
+    setPosition(from);
     setPlaying(lesson.id);
     audio.play().catch(() => {});
   };
   useEffect(() => {
-    if (wanted.current && refreshed.current) { listen(wanted.current); }
+    if (wanted.current && refreshed.current) { listen(wanted.current.lesson, wanted.current.from); }
   }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAudioError = () => {
     if (refreshed.current) {
@@ -321,6 +328,27 @@ const ShapeCourseScreen = ({
   const existing = existingSections(job);
   const sections = shownSections(draft);
   const tooBigForOne = kept.length > DRAFT_LIMITS.sectionLessons;
+
+  // The transcript line being heard: the last of the playing lesson's lines to have started.
+  const playingLesson = playing ? lessonsOf(draft).find((lesson) => lesson.id === playing) : undefined;
+  let nowLine = -1;
+  if (playingLesson && transcript.data) {
+    for (let index = playingLesson.firstLine; index <= playingLesson.lastLine; index += 1) {
+      const line = transcript.data[index];
+      // Within half a second: the position is kept to the half second.
+      if (line && line.start <= position + 0.5) { nowLine = index; }
+    }
+  }
+  // Keeps the line being heard in view in the transcript, scrolling only the transcript, not the page.
+  useEffect(() => {
+    const list = transcriptList.current;
+    const line = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!list || !line) { return; }
+    const top = line.offsetTop;
+    if (top < list.scrollTop || top + line.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = Math.max(0, top - list.clientHeight / 3);
+    }
+  }, [nowLine]);
 
   const build = async () => {
     setBuildError('');
@@ -349,161 +377,213 @@ const ShapeCourseScreen = ({
     }
   };
 
-  // ↑ and ↓ for an item of a list: none past either end.
-  const moveButtons = (lesson: DraftLesson, field: ListField | 'mcq', index: number, length: number, name: string) => (
+  // A row's × in a fixed slot (empty when the row can't be removed), so every row's text ends at the same place.
+  // Quiet until the row is pointed at or tabbed into (see the styles).
+  const removeSlot = (remove: { alt: string, onClick: () => void } | null) => (
+    <span className="recording-shape__row-actions">
+      {remove ? (
+        <IconButton
+          src={Close}
+          iconAs={Icon}
+          size="sm"
+          className="recording-shape__remove"
+          alt={remove.alt}
+          onClick={remove.onClick}
+        />
+      ) : <span className="recording-shape__action-gap" />}
+    </span>
+  );
+
+  // The top of one part of an open lesson: its name, how many it has (for lists, which Studio caps at ten), and
+  // which page of the course it becomes.
+  const partHeading = (heading: Message, count: number | null) => (
     <>
-      {index > 0 && (
-        <IconButton
-          src={ArrowUpward}
-          iconAs={Icon}
-          size="sm"
-          alt={intl.formatMessage(messages.moveUp, { item: name })}
-          onClick={() => moveItem(lesson.id, field, index, -1)}
-        />
-      )}
-      {index < length - 1 && (
-        <IconButton
-          src={ArrowDownward}
-          iconAs={Icon}
-          size="sm"
-          alt={intl.formatMessage(messages.moveDown, { item: name })}
-          onClick={() => moveItem(lesson.id, field, index, 1)}
-        />
+      {intl.formatMessage(heading)}
+      {count !== null && (
+        <span className="recording-shape__part-count">
+          {intl.formatMessage(messages.partCount, { count, max: DRAFT_LIMITS.items })}
+        </span>
       )}
     </>
   );
-
-  // A list of short texts (key points, reflection questions), each with a Remove button, and an Add button.
-  const textList = (lesson: DraftLesson, field: ListField, legend: Message, item: Message, add: Message) => (
-    <fieldset className="recording-shape__group">
-      <legend className="recording-shape__legend">{intl.formatMessage(legend)}</legend>
-      {lesson[field].map((value, index) => {
-        const name = intl.formatMessage(item, { number: index + 1 });
-        return (
-          // eslint-disable-next-line react/no-array-index-key
-          <div key={index} className="recording-shape__item">
-            <Form.Control
-              lang="bo"
-              value={value}
-              maxLength={DRAFT_LIMITS.item}
-              placeholder={name}
-              aria-label={name}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => (
-                setListItem(lesson.id, field, index, event.target.value)
-              )}
-            />
-            {moveButtons(lesson, field, index, lesson[field].length, name)}
-            <IconButton
-              src={Close}
-              iconAs={Icon}
-              size="sm"
-              alt={intl.formatMessage(messages.remove, { item: name })}
-              onClick={() => removeListItem(lesson.id, field, index)}
-            />
-          </div>
-        );
-      })}
-      {/* Studio takes up to ten. */}
-      {lesson[field].length < DRAFT_LIMITS.items && (
-        <Button
-          variant="link"
-          size="sm"
-          iconBefore={Add}
-          className="recording-shape__add"
-          onClick={() => addListItem(lesson.id, field)}
-        >
-          {intl.formatMessage(add)}
-        </Button>
-      )}
-    </fieldset>
+  const partHead = (id: string, heading: Message, count: number | null, note: Message) => (
+    <div className="recording-shape__part-head">
+      <h3 id={`${id}-heading`} className="recording-shape__legend">{partHeading(heading, count)}</h3>
+      <p id={`${id}-note`} className="recording-shape__part-note">{intl.formatMessage(note)}</p>
+    </div>
   );
 
-  const questionEditor = (lesson: DraftLesson, question: DraftQuestion, index: number) => {
+  // A list of short texts (key points, reflection questions): each row dragged by its handle to reorder, with a
+  // Remove button, and an Add button.
+  const textList = (
+    lesson: DraftLesson,
+    field: ListField,
+    heading: Message,
+    note: Message,
+    item: Message,
+    add: Message,
+  ) => {
+    const names = lesson[field].map((_, index) => intl.formatMessage(item, { number: index + 1 }));
+    const ids = lesson[field].map((_, index) => `${lesson.id}-${field}-${index}`);
+    const partId = `recording-shape-${lesson.id}-${field}`;
+    return (
+      <div
+        role="group"
+        className="recording-shape__group recording-shape__part"
+        aria-labelledby={`${partId}-heading`}
+        aria-describedby={`${partId}-note`}
+      >
+        {partHead(partId, heading, lesson[field].length, note)}
+        <SortableList ids={ids} names={names} onMove={(from, to) => moveItem(lesson.id, field, from, to - from)}>
+          {lesson[field].map((value, index) => (
+            <SortableRow key={ids[index]} id={ids[index]} name={names[index]} className="recording-shape__item">
+              {(handle) => (
+                <>
+                  {handle}
+                  <Form.Control
+                    lang="bo"
+                    value={value}
+                    maxLength={DRAFT_LIMITS.item}
+                    placeholder={names[index]}
+                    aria-label={names[index]}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => (
+                      setListItem(lesson.id, field, index, event.target.value)
+                    )}
+                  />
+                  {removeSlot({
+                    alt: intl.formatMessage(messages.remove, { item: names[index] }),
+                    onClick: () => removeListItem(lesson.id, field, index),
+                  })}
+                </>
+              )}
+            </SortableRow>
+          ))}
+        </SortableList>
+        {/* Studio takes up to ten. */}
+        {lesson[field].length < DRAFT_LIMITS.items && (
+          <Button
+            variant="link"
+            size="sm"
+            iconBefore={Add}
+            className="recording-shape__add"
+            onClick={() => addListItem(lesson.id, field)}
+          >
+            {intl.formatMessage(add)}
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  // A practice question: its text (with the handle the whole question is dragged by), its options with the right
+  // one marked, and why that one is right.
+  const questionEditor = (lesson: DraftLesson, question: DraftQuestion, index: number, handle: ReactNode) => {
     const number = index + 1;
     return (
-      // eslint-disable-next-line react/no-array-index-key
-      <div key={index} className="recording-shape__question">
+      <>
+        {/* Its number, over its text box (which carries the same name for screen readers). */}
+        <span className="recording-shape__question-number" aria-hidden="true">
+          {intl.formatMessage(messages.question, { number })}
+        </span>
         <div className="recording-shape__item">
+          {handle}
           <Form.Control
             lang="bo"
             value={question.question}
             maxLength={DRAFT_LIMITS.question}
+            className="recording-shape__question-text"
             aria-label={intl.formatMessage(messages.question, { number })}
             onChange={(event: ChangeEvent<HTMLInputElement>) => (
               updateQuestion(lesson.id, index, { question: event.target.value })
             )}
           />
-          {moveButtons(lesson, 'mcq', index, lesson.mcq.length, intl.formatMessage(messages.questionItem, { number }))}
-          <IconButton
-            src={Close}
-            iconAs={Icon}
-            size="sm"
-            alt={intl.formatMessage(messages.removeQuestion, { number })}
-            onClick={() => updateLesson(lesson.id, (current) => ({ mcq: current.mcq.filter((_, at) => at !== index) }))}
-          />
+          {removeSlot({
+            alt: intl.formatMessage(messages.removeQuestion, { number }),
+            onClick: () => updateLesson(lesson.id, (current) => ({
+              mcq: current.mcq.filter((_, at) => at !== index),
+            })),
+          })}
         </div>
         <ol className="recording-shape__options">
-          {question.options.map((option, optionIndex) => (
-            // eslint-disable-next-line react/no-array-index-key
-            <li key={optionIndex} className="recording-shape__option">
-              <input
-                type="radio"
-                name={`recording-shape-${lesson.id}-q${index}`}
-                checked={question.answer === optionIndex}
-                aria-label={intl.formatMessage(messages.rightAnswer, { number: optionIndex + 1 })}
-                onChange={() => updateQuestion(lesson.id, index, { answer: optionIndex })}
-              />
-              <Form.Control
-                lang="bo"
-                value={option}
-                maxLength={DRAFT_LIMITS.option}
-                aria-label={intl.formatMessage(messages.option, { question: number, number: optionIndex + 1 })}
-                onChange={(event: ChangeEvent<HTMLInputElement>) => updateQuestion(lesson.id, index, {
-                  options: question.options.map((text, at) => (at === optionIndex ? event.target.value : text)),
-                })}
-              />
-              {question.options.length > DRAFT_LIMITS.fewestOptions && (
-                <IconButton
-                  src={Close}
-                  iconAs={Icon}
-                  size="sm"
-                  disabled={question.answer === optionIndex}
-                  alt={intl.formatMessage(
-                    question.answer === optionIndex ? messages.keepRightAnswer : messages.removeOption,
-                    { number: optionIndex + 1, question: number },
-                  )}
-                  onClick={() => removeOption(lesson.id, index, optionIndex)}
+          {question.options.map((option, optionIndex) => {
+            const right = question.answer === optionIndex;
+            return (
+              // eslint-disable-next-line react/no-array-index-key
+              <li key={optionIndex} className={`recording-shape__option${right ? ' recording-shape__option--right' : ''}`}>
+                <input
+                  type="radio"
+                  className="recording-radio"
+                  name={`recording-shape-${lesson.id}-q${index}`}
+                  checked={right}
+                  aria-label={intl.formatMessage(messages.rightAnswer, { number: optionIndex + 1 })}
+                  onChange={() => updateQuestion(lesson.id, index, { answer: optionIndex })}
                 />
-              )}
-            </li>
-          ))}
+                <Form.Control
+                  lang="bo"
+                  value={option}
+                  maxLength={DRAFT_LIMITS.option}
+                  aria-label={intl.formatMessage(messages.option, { question: number, number: optionIndex + 1 })}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => updateQuestion(lesson.id, index, {
+                    options: question.options.map((text, at) => (at === optionIndex ? event.target.value : text)),
+                  })}
+                />
+                {/* The right answer has no ×: its option stays until another is marked right. */}
+                {removeSlot(question.options.length > DRAFT_LIMITS.fewestOptions && !right ? {
+                  alt: intl.formatMessage(messages.removeOption, { number: optionIndex + 1, question: number }),
+                  onClick: () => removeOption(lesson.id, index, optionIndex),
+                } : null)}
+              </li>
+            );
+          })}
         </ol>
         {question.options.length < DRAFT_LIMITS.mostOptions && (
           <Button
             variant="link"
             size="sm"
             iconBefore={Add}
-            className="recording-shape__add"
+            className="recording-shape__add recording-shape__add--option"
             onClick={() => addOption(lesson.id, index)}
           >
             {intl.formatMessage(messages.addOption)}
           </Button>
         )}
-        <Form.Control
-          lang="bo"
-          value={question.explanation}
-          maxLength={DRAFT_LIMITS.explanation}
-          placeholder={intl.formatMessage(messages.explanationPlaceholder)}
-          aria-label={intl.formatMessage(messages.explanation, { number })}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => (
-            updateQuestion(lesson.id, index, { explanation: event.target.value })
-          )}
-        />
-      </div>
+        <div className="recording-shape__explain">
+          <span className="recording-shape__explain-label" aria-hidden="true">
+            {intl.formatMessage(messages.explanationLabel)}
+          </span>
+          <Form.Control
+            lang="bo"
+            value={question.explanation}
+            maxLength={DRAFT_LIMITS.explanation}
+            placeholder={intl.formatMessage(messages.explanationPlaceholder)}
+            aria-label={intl.formatMessage(messages.explanation, { number })}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => (
+              updateQuestion(lesson.id, index, { explanation: event.target.value })
+            )}
+          />
+          {removeSlot(null)}
+        </div>
+      </>
+    );
+  };
+
+  // The lesson's practice questions, each dragged by the handle on its text.
+  const questionList = (lesson: DraftLesson) => {
+    const names = lesson.mcq.map((_, index) => intl.formatMessage(messages.questionItem, { number: index + 1 }));
+    const ids = lesson.mcq.map((_, index) => `${lesson.id}-mcq-${index}`);
+    return (
+      <SortableList ids={ids} names={names} onMove={(from, to) => moveItem(lesson.id, 'mcq', from, to - from)}>
+        {lesson.mcq.map((question, index) => (
+          <SortableRow key={ids[index]} id={ids[index]} name={names[index]} className="recording-shape__question">
+            {(handle) => questionEditor(lesson, question, index, handle)}
+          </SortableRow>
+        ))}
+      </SortableList>
     );
   };
 
   // What was said in the lesson, read-only: the author's corrections in, the parts not written down as short rows.
+  // A line's time plays the lesson from there; while the lesson plays, the line being heard is marked.
   const transcriptPanel = (lesson: DraftLesson) => {
     if (transcript.isError || !job.downloads?.transcriptJson) {
       return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptError)}</p>;
@@ -513,27 +593,38 @@ const ShapeCourseScreen = ({
     }
     const edits = job.transcriptEdits ?? {};
     return (
-      <ol className="recording-shape__transcript">
+      <ol className="recording-shape__transcript" ref={transcriptList}>
         {transcript.data.slice(lesson.firstLine, lesson.lastLine + 1).map((line, at) => {
           const index = lesson.firstLine + at;
-          if (line.text === null) {
-            const speaker = SPEAKERS[line.speaker];
-            return (
-              <li key={index} className="recording-shape__transcript-line recording-shape__transcript-line--skipped">
-                <span className="recording-shape__transcript-time">{clock(line.start)}</span>
-                <span>
+          const now = index === nowLine;
+          const time = clock(line.start);
+          const speaker = SPEAKERS[line.speaker];
+          const classes = [
+            'recording-shape__transcript-line',
+            line.text === null ? 'recording-shape__transcript-line--skipped' : '',
+            now ? 'recording-shape__transcript-line--now' : '',
+          ];
+          return (
+            <li key={index} className={classes.filter(Boolean).join(' ')} aria-current={now ? 'true' : undefined}>
+              {clean ? (
+                <button
+                  type="button"
+                  className={`recording-shape__transcript-time${now ? ' recording-shape__transcript-time--active' : ''}`}
+                  aria-label={intl.formatMessage(messages.playFrom, { time })}
+                  onClick={() => listen(lesson, line.start)}
+                >
+                  <Icon src={PlayArrow} />
+                  {time}
+                </button>
+              ) : <span className="recording-shape__transcript-time">{time}</span>}
+              {line.text === null ? (
+                <span className="recording-shape__transcript-skipped">
                   {intl.formatMessage(messages.transcriptPart, {
                     speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
                     duration: partLength(line),
                   })}
                 </span>
-              </li>
-            );
-          }
-          return (
-            <li key={index} className="recording-shape__transcript-line">
-              <span className="recording-shape__transcript-time">{clock(line.start)}</span>
-              <span lang="bo">{edits[index] ?? line.text}</span>
+              ) : <span className="recording-shape__transcript-text" lang="bo">{edits[index] ?? line.text}</span>}
             </li>
           );
         })}
@@ -541,10 +632,98 @@ const ShapeCourseScreen = ({
     );
   };
 
+  // A lesson's play button, the tool's play pill: how long the lesson is, or how long is left while it plays.
+  const listenButton = (lesson: DraftLesson) => {
+    const minutes = lessonMinutes(lesson);
+    const isPlaying = playing === lesson.id;
+    const left = clock(Math.max(0, lesson.end - position));
+    return (
+      <OverlayTrigger
+        placement="top"
+        overlay={<Tooltip id={`recording-shape-${lesson.id}-listen`}>{intl.formatMessage(messages.listenTip)}</Tooltip>}
+      >
+        <button
+          type="button"
+          className={`recording-shape__listen${isPlaying ? ' recording-shape__listen--active' : ''}`}
+          aria-label={isPlaying
+            ? intl.formatMessage(messages.stop, { title: lesson.title, time: left })
+            : intl.formatMessage(messages.listen, { title: lesson.title, minutes })}
+          aria-pressed={isPlaying}
+          onClick={() => (isPlaying ? player.current?.pause() : listen(lesson))}
+        >
+          <Icon src={isPlaying ? Stop : PlayArrow} />
+          {isPlaying
+            ? intl.formatMessage(messages.timeLeft, { time: left })
+            : intl.formatMessage(messages.minutes, { minutes })}
+        </button>
+      </OverlayTrigger>
+    );
+  };
+
+  // An open lesson's parts, in the order of the course pages they become: the summary and key points (the
+  // "Key points" page), the practice questions ("Check") and the reflection questions ("Reflect"). Each part has
+  // a heading, a note saying where it goes, and a line above it.
+  const lessonFields = (lesson: DraftLesson) => (
+    <>
+      <Form.Group controlId={`recording-shape-${lesson.id}-summary`} className="recording-shape__part">
+        <div className="recording-shape__part-head">
+          <Form.Label className="recording-shape__legend">{partHeading(messages.summary, null)}</Form.Label>
+          <p id={`recording-shape-${lesson.id}-summary-note`} className="recording-shape__part-note">
+            {intl.formatMessage(messages.summaryNote)}
+          </p>
+        </div>
+        <Form.Control
+          as="textarea"
+          rows={3}
+          lang="bo"
+          value={lesson.summary}
+          maxLength={DRAFT_LIMITS.summary}
+          aria-describedby={`recording-shape-${lesson.id}-summary-note`}
+          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => (
+            updateLesson(lesson.id, () => ({ summary: event.target.value }))
+          )}
+        />
+      </Form.Group>
+      {textList(lesson, 'keyPoints', messages.keyPoints, messages.keyPointsNote, messages.keyPoint, messages.addKeyPoint)}
+      <div
+        role="group"
+        className="recording-shape__group recording-shape__part"
+        aria-labelledby={`recording-shape-${lesson.id}-mcq-heading`}
+        aria-describedby={`recording-shape-${lesson.id}-mcq-note`}
+      >
+        {partHead(`recording-shape-${lesson.id}-mcq`, messages.questions, lesson.mcq.length, messages.questionsNote)}
+        {questionList(lesson)}
+        {lesson.mcq.length < DRAFT_LIMITS.items && (
+          <Button
+            variant="link"
+            size="sm"
+            iconBefore={Add}
+            className="recording-shape__add"
+            onClick={() => addQuestion(lesson.id)}
+          >
+            {intl.formatMessage(messages.addQuestion)}
+          </Button>
+        )}
+      </div>
+      {textList(
+        lesson,
+        'reflection',
+        messages.reflection,
+        messages.reflectionNote,
+        messages.reflectionQuestion,
+        messages.addReflection,
+      )}
+    </>
+  );
+
   const lessonRow = (lesson: DraftLesson, number: number) => {
     const isOpen = open === lesson.id;
     const suggestion = suggested.get(lesson.id);
-    const classes = ['recording-shape__lesson', lesson.include ? '' : 'recording-shape__lesson--off'];
+    const classes = [
+      'recording-shape__lesson',
+      lesson.include ? '' : 'recording-shape__lesson--off',
+      isOpen ? 'recording-shape__lesson--open' : '',
+    ];
     return (
       <li key={lesson.id} className={classes.filter(Boolean).join(' ')}>
         <div className="recording-shape__lesson-head">
@@ -567,23 +746,16 @@ const ShapeCourseScreen = ({
               updateLesson(lesson.id, () => ({ title: event.target.value }))
             )}
           />
-          {clean && (
-            <IconButton
-              src={playing === lesson.id ? Stop : PlayArrow}
-              iconAs={Icon}
-              size="sm"
-              alt={playing === lesson.id
-                ? intl.formatMessage(messages.stop)
-                : intl.formatMessage(messages.listen, { title: lesson.title })}
-              onClick={() => (playing === lesson.id ? player.current?.pause() : listen(lesson))}
-            />
+          {clean ? listenButton(lesson) : (
+            <span className="recording-shape__minutes">
+              {intl.formatMessage(messages.minutes, { minutes: lessonMinutes(lesson) })}
+            </span>
           )}
-          <span className="recording-shape__minutes">
-            {intl.formatMessage(messages.minutes, { minutes: lessonMinutes(lesson) })}
-          </span>
           <Button
             variant="tertiary"
             size="sm"
+            className="recording-shape__toggle"
+            iconAfter={isOpen ? ExpandLess : ExpandMore}
             aria-expanded={isOpen}
             aria-label={isOpen ? undefined : intl.formatMessage(messages.editLesson, { title: lesson.title })}
             onClick={() => setOpen(isOpen ? null : lesson.id)}
@@ -596,71 +768,48 @@ const ShapeCourseScreen = ({
         )}
         {isOpen && (
           <div className="recording-shape__details">
-            <div className="recording-shape__lesson-tools">
-              <Button
-                variant="link"
-                size="sm"
-                aria-expanded={transcriptOpen === lesson.id}
-                onClick={() => {
-                  setWantTranscript(true);
-                  setTranscriptOpen(transcriptOpen === lesson.id ? null : lesson.id);
-                }}
-              >
-                {intl.formatMessage(transcriptOpen === lesson.id ? messages.hideTranscript : messages.showTranscript)}
-              </Button>
-              {suggestion && confirmReset !== lesson.id && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  disabled={sameText(lesson, suggestion)}
-                  onClick={() => setConfirmReset(lesson.id)}
-                >
-                  {intl.formatMessage(messages.reset)}
-                </Button>
-              )}
-            </div>
-            {suggestion && confirmReset === lesson.id && (
+            <Button
+              variant="link"
+              size="sm"
+              className="recording-shape__transcript-toggle"
+              aria-expanded={showTranscript}
+              onClick={() => {
+                setWantTranscript(true);
+                setShowTranscript(!showTranscript);
+              }}
+            >
+              {intl.formatMessage(showTranscript ? messages.hideTranscript : messages.showTranscript)}
+            </Button>
+            {showTranscript && transcriptPanel(lesson)}
+            {lessonFields(lesson)}
+            {suggestion && (confirmReset === lesson.id ? (
+              // As on the Start over screen: Cancel, then the red button that discards the changes.
               <div className="recording-shape__confirm" role="group">
                 <span>{intl.formatMessage(messages.resetConfirm)}</span>
-                <Button variant="primary" size="sm" onClick={() => resetLesson(lesson.id)}>
-                  {intl.formatMessage(messages.resetYes)}
-                </Button>
                 <Button variant="tertiary" size="sm" onClick={() => setConfirmReset(null)}>
                   {intl.formatMessage(messages.resetCancel)}
                 </Button>
-              </div>
-            )}
-            {transcriptOpen === lesson.id && transcriptPanel(lesson)}
-            <Form.Group controlId={`recording-shape-${lesson.id}-summary`}>
-              <Form.Label className="recording-shape__legend">{intl.formatMessage(messages.summary)}</Form.Label>
-              <Form.Control
-                as="textarea"
-                rows={3}
-                lang="bo"
-                value={lesson.summary}
-                maxLength={DRAFT_LIMITS.summary}
-                onChange={(event: ChangeEvent<HTMLTextAreaElement>) => (
-                  updateLesson(lesson.id, () => ({ summary: event.target.value }))
-                )}
-              />
-            </Form.Group>
-            {textList(lesson, 'keyPoints', messages.keyPoints, messages.keyPoint, messages.addKeyPoint)}
-            <fieldset className="recording-shape__group">
-              <legend className="recording-shape__legend">{intl.formatMessage(messages.questions)}</legend>
-              {lesson.mcq.map((question, index) => questionEditor(lesson, question, index))}
-              {lesson.mcq.length < DRAFT_LIMITS.items && (
                 <Button
-                  variant="link"
+                  variant="danger"
                   size="sm"
-                  iconBefore={Add}
-                  className="recording-shape__add"
-                  onClick={() => addQuestion(lesson.id)}
+                  className="recording-shape__reset-yes"
+                  onClick={() => resetLesson(lesson.id)}
                 >
-                  {intl.formatMessage(messages.addQuestion)}
+                  {intl.formatMessage(messages.resetYes)}
                 </Button>
-              )}
-            </fieldset>
-            {textList(lesson, 'reflection', messages.reflection, messages.reflectionQuestion, messages.addReflection)}
+              </div>
+            ) : (
+              <Button
+                variant="link"
+                size="sm"
+                iconBefore={RestartAlt}
+                className="recording-shape__reset"
+                disabled={sameText(lesson, suggestion)}
+                onClick={() => setConfirmReset(lesson.id)}
+              >
+                {intl.formatMessage(messages.reset)}
+              </Button>
+            ))}
           </div>
         )}
       </li>
@@ -687,11 +836,10 @@ const ShapeCourseScreen = ({
         {existing > 0 && (
           <p className="recording-shape__intro">{intl.formatMessage(messages.addedAfter, { count: existing })}</p>
         )}
-        {clean && <p className="recording-shape__listen-note">{intl.formatMessage(messages.listenNote)}</p>}
       </header>
 
       {clean && (
-        // Heard a lesson at a time, from its ▶ button; no controls of its own.
+        // Heard a lesson at a time, from its play button or a transcript line's time; no controls of its own.
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <audio
           ref={player}
@@ -699,9 +847,14 @@ const ShapeCourseScreen = ({
           src={clean}
           hidden
           onTimeUpdate={(event) => {
-            if (playEnd.current !== null && event.currentTarget.currentTime >= playEnd.current) {
+            const now = event.currentTarget.currentTime;
+            if (playEnd.current !== null && now >= playEnd.current) {
               event.currentTarget.pause();
+              return;
             }
+            // To the half second: enough for the time left and the line being heard, without redrawing
+            // the screen at every tick.
+            setPosition(Math.floor(now * 2) / 2);
           }}
           onPlaying={() => { wanted.current = null; refreshed.current = false; }}
           onPause={() => { playEnd.current = null; setPlaying(null); }}

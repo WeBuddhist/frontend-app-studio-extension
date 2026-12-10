@@ -407,10 +407,9 @@ describe('practice questions', () => {
     renderScreen();
     const row = await openLesson(user);
 
-    // The right answer (option 2) can't be removed.
-    expect(within(row).getByRole('button', {
-      name: 'Option 2 is the right answer. Pick another right answer before removing it.',
-    })).toHaveProperty('disabled', true);
+    // The right answer (option 2) can't be removed: it has no ×.
+    expect(within(row).getByRole('button', { name: 'Remove option 3 of question 1' })).not.toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Remove option 2 of question 1' })).toBeNull();
 
     await user.click(within(row).getByRole('button', { name: 'Remove option 1 of question 1' }));
     // Two options left: none can be removed.
@@ -435,19 +434,62 @@ describe('practice questions', () => {
   });
 });
 
-it('reorders key points, with no move past either end', async () => {
-  const user = userEvent.setup();
-  renderScreen();
-  await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
-  const row = lessonRow('སྐྱབས་འགྲོ།');
+describe('reordering by dragging', () => {
+  // jsdom lays nothing out: each element is put 40px below the one before it, in a tall list.
+  beforeEach(() => {
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: Element) {
+      // The lesson and each list's group: tall enough to hold their rows.
+      const tall = this.tagName === 'LI' || this.getAttribute('role') === 'group';
+      const top = tall ? 0 : Array.from(this.parentElement?.children ?? []).indexOf(this) * 40;
+      const height = tall ? 2000 : 40;
+      return {
+        x: 0, y: top, top, left: 0, bottom: top + height, right: 600, width: 600, height, toJSON: () => ({}),
+      } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    (Element.prototype.getBoundingClientRect as jest.Mock).mockRestore();
+  });
 
-  expect(within(row).queryByRole('button', { name: 'Move Key point 1 up' })).toBeNull();
-  expect(within(row).queryByRole('button', { name: 'Move Key point 2 down' })).toBeNull();
-  expect(within(row).queryByRole('button', { name: 'Move question 1 up' })).toBeNull(); // the only question
-  await user.click(within(row).getByRole('button', { name: 'Move Key point 1 down' }));
+  const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    return lessonRow('སྐྱབས་འགྲོ།');
+  };
 
-  await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalled(), { timeout: 2000 });
-  expect(lastSaved().sections[0].lessons[0].keyPoints).toEqual(['གནད་གཉིས་པ།', 'གནད་དང་པོ།']);
+  it('moves a key point from the keyboard, saying where it went', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    const row = await openFirst(user);
+    expect(within(row).getByRole('button', { name: 'Drag question 1 to reorder' })).not.toBeNull();
+
+    within(row).getByRole('button', { name: 'Drag Key point 1 to reorder' }).focus();
+    await user.keyboard('[Space]');
+    // Picked up, and (straight after) over its own place.
+    expect(await screen.findByText(/^(Picked up Key point 1, place|Key point 1 moved to place) 1 of 2\.$/)).not.toBeNull();
+    await user.keyboard('[ArrowDown]');
+    expect(await screen.findByText('Key point 1 moved to place 2 of 2.')).not.toBeNull();
+    await user.keyboard('[Space]');
+    expect(await screen.findByText('Key point 1 dropped in place 2 of 2.')).not.toBeNull();
+
+    await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalled(), { timeout: 2000 });
+    expect(lastSaved().sections[0].lessons[0].keyPoints).toEqual(['གནད་གཉིས་པ།', 'གནད་དང་པོ།']);
+  });
+
+  it('puts the row back when the move is cancelled', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    const row = await openFirst(user);
+
+    within(row).getByRole('button', { name: 'Drag Key point 1 to reorder' }).focus();
+    await user.keyboard('[Space]');
+    await user.keyboard('[ArrowDown]');
+    await user.keyboard('[Escape]');
+    expect(await screen.findByText('Moving cancelled. Key point 1 is back in place 1 of 2.')).not.toBeNull();
+
+    await new Promise((resolve) => { setTimeout(resolve, 1000); });
+    expect(mockedApi.saveCourseDraft).not.toHaveBeenCalled();
+    expect(within(row).getByRole('textbox', { name: 'Key point 1' })).toHaveProperty('value', 'གནད་དང་པོ།');
+  });
 });
 
 describe('resetting a lesson to SherabAI’s suggestion', () => {
@@ -548,20 +590,33 @@ describe('listening to a lesson', () => {
     renderScreen(listening([lesson('s1-l1', 'སྐྱབས་འགྲོ།', 9.4), second]));
     const audio = document.querySelector('audio') as HTMLAudioElement;
     expect(audio.getAttribute('src')).toBe(CLEAN_URL);
-    expect(screen.getByText(text(messages.listenNote))).not.toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' }));
+    // The button shows how long the lesson is…
+    const button = screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”, 2 min' });
+    expect(button.textContent).toBe('2 min');
+    await user.click(button);
     expect(audio.currentTime).toBe(600);
     expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
-    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('button', { name: text(messages.stop) })).not.toBeNull();
 
+    // …and, while it plays, how long is left.
+    const row = lessonRow('སེམས་བསྐྱེད།');
+    expect(within(row).getByRole('button', { name: 'Stop “སེམས་བསྐྱེད།”, 2:00 left' })).not.toBeNull();
     audio.currentTime = 700;
     act(() => { audio.dispatchEvent(new Event('timeupdate')); });
     expect(pause).not.toHaveBeenCalled();
+    expect(within(row).getByText('0:20 left')).not.toBeNull();
+
     audio.currentTime = 720.2;
     act(() => { audio.dispatchEvent(new Event('timeupdate')); });
     expect(pause).toHaveBeenCalled();
-    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' })).not.toBeNull();
+    expect(within(row).getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”, 2 min' })).not.toBeNull();
+  });
+
+  it('explains what it plays when pointed at', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening([second]));
+    await user.hover(screen.getByRole('button', { name: /^Listen to “སེམས་བསྐྱེད།”/ }));
+    expect(await screen.findByText(text(messages.listenTip))).not.toBeNull();
   });
 
   it('gets a fresh link when the old one has expired, and plays the lesson again', async () => {
@@ -569,7 +624,7 @@ describe('listening to a lesson', () => {
     const { update } = renderScreen(listening([second]));
     const audio = document.querySelector('audio') as HTMLAudioElement;
 
-    await user.click(screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”' }));
+    await user.click(screen.getByRole('button', { name: /^Listen to “སེམས་བསྐྱེད།”/ }));
     act(() => { audio.dispatchEvent(new Event('error')); });
     expect(onLinksExpired).toHaveBeenCalledTimes(1);
 
@@ -634,6 +689,33 @@ describe('a lesson’s transcript', () => {
 
     await user.click(within(row).getByRole('button', { name: text(messages.hideTranscript) }));
     expect(within(row).queryByText('ཀ་ཁ།')).toBeNull();
+  });
+
+  it('plays from a line’s time and marks the line being heard', async () => {
+    jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    const value = draft();
+    value.sections[0].lessons[0] = {
+      ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2, start: 0, end: 53,
+    };
+    renderScreen({ courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL, clean: 'https://s3.example/clean.flac' } });
+    await user.click(screen.getByRole('button', { name: 'Edit the lesson “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
+    await within(row).findByText('ཀ་ཁ།');
+    const audio = document.querySelector('audio') as HTMLAudioElement;
+
+    await user.click(within(row).getByRole('button', { name: 'Play from 0:49' }));
+    expect(audio.currentTime).toBe(49);
+    expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    const marked = () => row.querySelector('[aria-current="true"]')?.textContent;
+    expect(marked()).toContain('ག་ང།');
+    // Still the lesson's end it stops at.
+    expect(within(row).getByText('0:04 left')).not.toBeNull();
+
+    audio.currentTime = 10;
+    act(() => { audio.dispatchEvent(new Event('timeupdate')); });
+    expect(marked()).toContain('Translator');
   });
 
   it('says so when the transcript can’t be loaded', async () => {

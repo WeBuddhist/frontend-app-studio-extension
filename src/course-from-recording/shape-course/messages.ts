@@ -81,6 +81,31 @@ const messages = defineMessages({
     defaultMessage: 'Key points',
     description: 'Heading of a lesson’s key points.',
   },
+  summaryNote: {
+    id: 'studio-extension.courseFromRecording.shape.summaryNote',
+    defaultMessage: 'Opens the lesson’s Key points page, after the learner has listened.',
+    description: 'Under the Summary heading: where the summary appears in the course.',
+  },
+  keyPointsNote: {
+    id: 'studio-extension.courseFromRecording.shape.keyPointsNote',
+    defaultMessage: 'Listed under the summary on the Key points page.',
+    description: 'Under the Key points heading: where the key points appear in the course.',
+  },
+  questionsNote: {
+    id: 'studio-extension.courseFromRecording.shape.questionsNote',
+    defaultMessage: 'The Check page: multiple choice, not graded. Mark the right answer of each.',
+    description: 'Under the Practice questions heading: where they appear in the course and what to do.',
+  },
+  reflectionNote: {
+    id: 'studio-extension.courseFromRecording.shape.reflectionNote',
+    defaultMessage: 'The Reflect page: questions for the learner to think over. Nothing is submitted.',
+    description: 'Under the Reflection questions heading: where they appear in the course.',
+  },
+  partCount: {
+    id: 'studio-extension.courseFromRecording.shape.partCount',
+    defaultMessage: '{count} of {max}',
+    description: 'Beside a list’s heading: how many it has, of the most Studio takes, e.g. "4 of 10".',
+  },
   keyPoint: {
     id: 'studio-extension.courseFromRecording.shape.keyPoint',
     defaultMessage: 'Key point {number}',
@@ -118,8 +143,13 @@ const messages = defineMessages({
   },
   explanationPlaceholder: {
     id: 'studio-extension.courseFromRecording.shape.explanationPlaceholder',
-    defaultMessage: 'Why it’s right (optional)',
+    defaultMessage: 'Optional',
     description: 'Placeholder of the box for why the right answer is right.',
+  },
+  explanationLabel: {
+    id: 'studio-extension.courseFromRecording.shape.explanationLabel',
+    defaultMessage: 'Why it’s right',
+    description: 'Shown before the box for why the right answer is right.',
   },
   removeQuestion: {
     id: 'studio-extension.courseFromRecording.shape.removeQuestion',
@@ -231,25 +261,40 @@ const messages = defineMessages({
     defaultMessage: 'Remove option {number} of question {question}',
     description: 'Removes one option of a practice question.',
   },
-  keepRightAnswer: {
-    id: 'studio-extension.courseFromRecording.shape.keepRightAnswer',
-    defaultMessage: 'Option {number} is the right answer. Pick another right answer before removing it.',
-    description: 'Label of the disabled remove button of the option marked as the right answer.',
+  drag: {
+    id: 'studio-extension.courseFromRecording.shape.drag',
+    defaultMessage: 'Drag {item} to reorder',
+    description: 'The handle of a key point, question or reflection question, dragged to change its place.',
   },
-  moveUp: {
-    id: 'studio-extension.courseFromRecording.shape.moveUp',
-    defaultMessage: 'Move {item} up',
-    description: 'Moves a key point, question or reflection question one place up.',
+  dragHelp: {
+    id: 'studio-extension.courseFromRecording.shape.dragHelp',
+    defaultMessage: 'To reorder, press Space, move with the arrow keys, then press Space again to drop. Escape cancels.',
+    description: 'Read to screen readers on a drag handle: how to reorder from the keyboard.',
   },
-  moveDown: {
-    id: 'studio-extension.courseFromRecording.shape.moveDown',
-    defaultMessage: 'Move {item} down',
-    description: 'Moves a key point, question or reflection question one place down.',
+  dragPicked: {
+    id: 'studio-extension.courseFromRecording.shape.dragPicked',
+    defaultMessage: 'Picked up {item}, place {place} of {total}.',
+    description: 'Read to screen readers when a row is picked up to be moved.',
+  },
+  dragOver: {
+    id: 'studio-extension.courseFromRecording.shape.dragOver',
+    defaultMessage: '{item} moved to place {place} of {total}.',
+    description: 'Read to screen readers as a row is moved.',
+  },
+  dragDropped: {
+    id: 'studio-extension.courseFromRecording.shape.dragDropped',
+    defaultMessage: '{item} dropped in place {place} of {total}.',
+    description: 'Read to screen readers when a row is dropped in its new place.',
+  },
+  dragCancelled: {
+    id: 'studio-extension.courseFromRecording.shape.dragCancelled',
+    defaultMessage: 'Moving cancelled. {item} is back in place {place} of {total}.',
+    description: 'Read to screen readers when moving a row is cancelled.',
   },
   questionItem: {
     id: 'studio-extension.courseFromRecording.shape.questionItem',
     defaultMessage: 'question {number}',
-    description: 'Names a practice question in the move buttons, e.g. “Move question 2 up”.',
+    description: 'Names a practice question on its drag handle, e.g. “Drag question 2 to reorder”.',
   },
   reset: {
     id: 'studio-extension.courseFromRecording.shape.reset',
@@ -273,18 +318,28 @@ const messages = defineMessages({
   },
   listen: {
     id: 'studio-extension.courseFromRecording.shape.listen',
-    defaultMessage: 'Listen to “{title}”',
-    description: 'Plays the lesson’s part of the recording.',
+    defaultMessage: 'Listen to “{title}”, {minutes} min',
+    description: 'Accessible name of a lesson’s play button, which shows the lesson’s length.',
   },
   stop: {
     id: 'studio-extension.courseFromRecording.shape.stop',
-    defaultMessage: 'Stop',
-    description: 'Stops playing the lesson’s part of the recording.',
+    defaultMessage: 'Stop “{title}”, {time} left',
+    description: 'Accessible name of a lesson’s play button while the lesson plays.',
   },
-  listenNote: {
-    id: 'studio-extension.courseFromRecording.shape.listenNote',
-    defaultMessage: '▶ plays a lesson’s part of the recording, teacher and translator together. Its audio in the course may start or end a second differently.',
-    description: 'Explains the play buttons of the lessons.',
+  timeLeft: {
+    id: 'studio-extension.courseFromRecording.shape.timeLeft',
+    defaultMessage: '{time} left',
+    description: 'On a lesson’s play button while it plays: how long until the lesson ends, e.g. "0:42 left".',
+  },
+  listenTip: {
+    id: 'studio-extension.courseFromRecording.shape.listenTip',
+    defaultMessage: 'Plays this lesson’s part of the recording, teacher and translator together. Its audio in the course may start or end a second differently.',
+    description: 'Tooltip of a lesson’s play button.',
+  },
+  playFrom: {
+    id: 'studio-extension.courseFromRecording.shape.playFrom',
+    defaultMessage: 'Play from {time}',
+    description: 'Accessible name of the time of a transcript line: plays the recording from there.',
   },
   showTranscript: {
     id: 'studio-extension.courseFromRecording.shape.showTranscript',
