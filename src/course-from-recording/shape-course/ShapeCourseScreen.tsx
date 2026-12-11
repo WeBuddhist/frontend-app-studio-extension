@@ -8,7 +8,7 @@ import {
   Alert, Button, Form, Icon, IconButton, OverlayTrigger, Tooltip,
 } from '@openedx/paragon';
 import {
-  Add, Close, ExpandLess, ExpandMore, PlayArrow, RestartAlt, Stop,
+  Add, ExpandLess, ExpandMore, PlayArrow, RestartAlt, Stop,
 } from '@openedx/paragon/icons';
 
 import { apiErrorMessage, buildCourse, saveCourseDraft } from '../data/api';
@@ -21,6 +21,7 @@ import {
 import { clock } from '../data/format';
 import useServiceFile from '../data/useServiceFile';
 import { SPEAKERS } from '../transcript/TranscriptScreen';
+import BinIcon from './BinIcon';
 import messages from './messages';
 import { SortableList, SortableRow } from './Sortable';
 
@@ -377,15 +378,14 @@ const ShapeCourseScreen = ({
     }
   };
 
-  // A row's × in a fixed slot (empty when the row can't be removed), so every row's text ends at the same place.
-  // Quiet until the row is pointed at or tabbed into (see the styles).
+  // A row's remove button (the platform's bin) in a fixed slot, empty when the row can't be removed, so every row's
+  // field ends at the same place.
   const removeSlot = (remove: { alt: string, onClick: () => void } | null) => (
     <span className="recording-shape__row-actions">
       {remove ? (
         <IconButton
-          src={Close}
+          src={BinIcon}
           iconAs={Icon}
-          size="sm"
           className="recording-shape__remove"
           alt={remove.alt}
           onClick={remove.onClick}
