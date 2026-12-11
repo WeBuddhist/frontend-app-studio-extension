@@ -394,23 +394,33 @@ const ShapeCourseScreen = ({
     </span>
   );
 
-  // The top of one part of an open lesson: its name, how many it has (for lists, which Studio caps at ten), and
-  // which page of the course it becomes.
-  const partHeading = (heading: Message, count: number | null) => (
-    <>
-      {intl.formatMessage(heading)}
-      {count !== null && (
-        <span className="recording-shape__part-count">
-          {intl.formatMessage(messages.partCount, { count, max: DRAFT_LIMITS.items })}
-        </span>
-      )}
-    </>
+  // How many a list has, of the most Studio takes: "4 of 10".
+  const countOf = (count: number) => (
+    <span className="recording-shape__count-of">
+      {intl.formatMessage(messages.partCount, { count, max: DRAFT_LIMITS.items })}
+    </span>
   );
-  const partHead = (id: string, heading: Message, count: number | null, note: Message) => (
-    <div className="recording-shape__part-head">
-      <h3 id={`${id}-heading`} className="recording-shape__legend">{partHeading(heading, count)}</h3>
-      <p id={`${id}-note`} className="recording-shape__part-note">{intl.formatMessage(note)}</p>
-    </div>
+
+  // One page (unit) of the lesson in the course, as a numbered card: its name, what it holds, and, when it has
+  // nothing in it, that it will be left out (the course is written without empty pages).
+  const unitCard = ({
+    id, number, name, note, count = null, empty = false, children,
+  }: {
+    id: string, number: number, name: Message, note: Message, count?: number | null, empty?: boolean,
+    children: ReactNode,
+  }) => (
+    <section className={`recording-shape__unit${empty ? ' recording-shape__unit--empty' : ''}`} aria-labelledby={`${id}-heading`}>
+      <div className="recording-shape__unit-head">
+        <span className="recording-shape__unit-number" aria-hidden="true">{number}</span>
+        <h3 id={`${id}-heading`} className="recording-shape__unit-name">
+          {intl.formatMessage(name)}
+          {count !== null && countOf(count)}
+        </h3>
+        <p className="recording-shape__unit-note">{intl.formatMessage(note)}</p>
+        {empty && <p className="recording-shape__unit-empty">{intl.formatMessage(messages.unitLeftOut)}</p>}
+      </div>
+      {children}
+    </section>
   );
 
   // A list of short texts (key points, reflection questions): each row dragged by its handle to reorder, with a
@@ -418,22 +428,23 @@ const ShapeCourseScreen = ({
   const textList = (
     lesson: DraftLesson,
     field: ListField,
-    heading: Message,
-    note: Message,
+    // Its label within the page, with its count; or none when it is all the page holds (labelled by the page).
+    label: Message | null,
+    labelledBy: string,
     item: Message,
     add: Message,
   ) => {
     const names = lesson[field].map((_, index) => intl.formatMessage(item, { number: index + 1 }));
     const ids = lesson[field].map((_, index) => `${lesson.id}-${field}-${index}`);
-    const partId = `recording-shape-${lesson.id}-${field}`;
+    const labelId = `recording-shape-${lesson.id}-${field}-label`;
     return (
-      <div
-        role="group"
-        className="recording-shape__group recording-shape__part"
-        aria-labelledby={`${partId}-heading`}
-        aria-describedby={`${partId}-note`}
-      >
-        {partHead(partId, heading, lesson[field].length, note)}
+      <div role="group" className="recording-shape__group" aria-labelledby={label ? labelId : labelledBy}>
+        {label && (
+          <p id={labelId} className="recording-shape__field-label">
+            {intl.formatMessage(label)}
+            {countOf(lesson[field].length)}
+          </p>
+        )}
         <SortableList ids={ids} names={names} onMove={(from, to) => moveItem(lesson.id, field, from, to - from)}>
           {lesson[field].map((value, index) => (
             <SortableRow key={ids[index]} id={ids[index]} name={names[index]} className="recording-shape__item">
@@ -660,62 +671,115 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // An open lesson's parts, in the order of the course pages they become: the main content (the draft's `summary`,
-  // which is the lesson's teaching written out, not a summary of it) and key points (the
-  // "Key points" page), the practice questions ("Check") and the reflection questions ("Reflect"). Each part has
-  // a heading, a note saying where it goes, and a line above it.
-  const lessonFields = (lesson: DraftLesson) => (
-    <>
-      <Form.Group controlId={`recording-shape-${lesson.id}-summary`} className="recording-shape__part">
-        <div className="recording-shape__part-head">
-          <Form.Label className="recording-shape__legend">{partHeading(messages.mainContent, null)}</Form.Label>
-          <p id={`recording-shape-${lesson.id}-summary-note`} className="recording-shape__part-note">
-            {intl.formatMessage(messages.mainContentNote)}
-          </p>
-        </div>
-        <Form.Control
-          as="textarea"
-          rows={3}
-          lang="bo"
-          value={lesson.summary}
-          maxLength={DRAFT_LIMITS.summary}
-          aria-describedby={`recording-shape-${lesson.id}-summary-note`}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => (
-            updateLesson(lesson.id, () => ({ summary: event.target.value }))
-          )}
-        />
-      </Form.Group>
-      {textList(lesson, 'keyPoints', messages.keyPoints, messages.keyPointsNote, messages.keyPoint, messages.addKeyPoint)}
-      <div
-        role="group"
-        className="recording-shape__group recording-shape__part"
-        aria-labelledby={`recording-shape-${lesson.id}-mcq-heading`}
-        aria-describedby={`recording-shape-${lesson.id}-mcq-note`}
-      >
-        {partHead(`recording-shape-${lesson.id}-mcq`, messages.questions, lesson.mcq.length, messages.questionsNote)}
-        {questionList(lesson)}
-        {lesson.mcq.length < DRAFT_LIMITS.items && (
-          <Button
-            variant="link"
-            size="sm"
-            iconBefore={Add}
-            className="recording-shape__add"
-            onClick={() => addQuestion(lesson.id)}
-          >
-            {intl.formatMessage(messages.addQuestion)}
-          </Button>
-        )}
-      </div>
-      {textList(
-        lesson,
-        'reflection',
-        messages.reflection,
-        messages.reflectionNote,
-        messages.reflectionQuestion,
-        messages.addReflection,
-      )}
-    </>
-  );
+  // An open lesson as the pages (units) it becomes in the course, in their order, so the author can see what is on
+  // which page: Listen (the audio and the teacher's words), Key points (the main content, then the key points),
+  // Check (the practice questions) and Reflect (the reflection questions). The main content is the draft's
+  // `summary`: the lesson's teaching written out, not a summary of it.
+  const lessonUnits = (lesson: DraftLesson) => {
+    const unitId = (name: string) => `recording-shape-${lesson.id}-${name}`;
+    // What the course writer leaves out: a page with nothing on it (blank key points and reflections don't count).
+    const keyPointsEmpty = !lesson.summary.trim() && !lesson.keyPoints.some((point) => point.trim());
+    const reflectEmpty = !lesson.reflection.some((question) => question.trim());
+    return (
+      <>
+        {unitCard({
+          id: unitId('listen'),
+          number: 1,
+          name: messages.unitListen,
+          note: messages.listenUnitNote,
+          children: (
+            <>
+              <Button
+                variant="link"
+                size="sm"
+                className="recording-shape__transcript-toggle"
+                aria-expanded={showTranscript}
+                onClick={() => {
+                  setWantTranscript(true);
+                  setShowTranscript(!showTranscript);
+                }}
+              >
+                {intl.formatMessage(showTranscript ? messages.hideTranscript : messages.showTranscript)}
+              </Button>
+              {showTranscript && transcriptPanel(lesson)}
+            </>
+          ),
+        })}
+        {unitCard({
+          id: unitId('keypoints'),
+          number: 2,
+          name: messages.unitKeyPoints,
+          note: messages.keyPointsUnitNote,
+          empty: keyPointsEmpty,
+          children: (
+            <>
+              <Form.Group controlId={`recording-shape-${lesson.id}-summary`} className="recording-shape__field-group">
+                <Form.Label className="recording-shape__field-label">{intl.formatMessage(messages.mainContent)}</Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={3}
+                  lang="bo"
+                  value={lesson.summary}
+                  maxLength={DRAFT_LIMITS.summary}
+                  onChange={(event: ChangeEvent<HTMLTextAreaElement>) => (
+                    updateLesson(lesson.id, () => ({ summary: event.target.value }))
+                  )}
+                />
+              </Form.Group>
+              {textList(
+                lesson,
+                'keyPoints',
+                messages.keyPoints,
+                `${unitId('keypoints')}-heading`,
+                messages.keyPoint,
+                messages.addKeyPoint,
+              )}
+            </>
+          ),
+        })}
+        {unitCard({
+          id: unitId('check'),
+          number: 3,
+          name: messages.unitCheck,
+          note: messages.questionsNote,
+          count: lesson.mcq.length,
+          empty: !lesson.mcq.length,
+          children: (
+            <div role="group" className="recording-shape__group" aria-labelledby={`${unitId('check')}-heading`}>
+              {questionList(lesson)}
+              {lesson.mcq.length < DRAFT_LIMITS.items && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  iconBefore={Add}
+                  className="recording-shape__add"
+                  onClick={() => addQuestion(lesson.id)}
+                >
+                  {intl.formatMessage(messages.addQuestion)}
+                </Button>
+              )}
+            </div>
+          ),
+        })}
+        {unitCard({
+          id: unitId('reflect'),
+          number: 4,
+          name: messages.unitReflect,
+          note: messages.reflectionNote,
+          count: lesson.reflection.length,
+          empty: reflectEmpty,
+          children: textList(
+            lesson,
+            'reflection',
+            null,
+            `${unitId('reflect')}-heading`,
+            messages.reflectionQuestion,
+            messages.addReflection,
+          ),
+        })}
+      </>
+    );
+  };
 
   const lessonRow = (lesson: DraftLesson, number: number) => {
     const isOpen = open === lesson.id;
@@ -769,20 +833,7 @@ const ShapeCourseScreen = ({
         )}
         {isOpen && (
           <div className="recording-shape__details">
-            <Button
-              variant="link"
-              size="sm"
-              className="recording-shape__transcript-toggle"
-              aria-expanded={showTranscript}
-              onClick={() => {
-                setWantTranscript(true);
-                setShowTranscript(!showTranscript);
-              }}
-            >
-              {intl.formatMessage(showTranscript ? messages.hideTranscript : messages.showTranscript)}
-            </Button>
-            {showTranscript && transcriptPanel(lesson)}
-            {lessonFields(lesson)}
+            {lessonUnits(lesson)}
             {suggestion && (confirmReset === lesson.id ? (
               // As on the Start over screen: Cancel, then the red button that discards the changes.
               <div className="recording-shape__confirm" role="group">

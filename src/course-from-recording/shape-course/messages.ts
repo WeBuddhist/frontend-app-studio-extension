@@ -81,30 +81,55 @@ const messages = defineMessages({
     defaultMessage: 'Key points',
     description: 'Heading of a lesson’s key points.',
   },
-  mainContentNote: {
-    id: 'studio-extension.courseFromRecording.shape.mainContentNote',
-    defaultMessage: 'What the lesson teaches, written out. It opens the Key points page, after the learner has listened.',
-    description: 'Under the Main content heading: what it is and where it appears in the course.',
-  },
-  keyPointsNote: {
-    id: 'studio-extension.courseFromRecording.shape.keyPointsNote',
-    defaultMessage: 'Listed under the main content on the Key points page.',
-    description: 'Under the Key points heading: where the key points appear in the course.',
-  },
   questionsNote: {
     id: 'studio-extension.courseFromRecording.shape.questionsNote',
-    defaultMessage: 'The Check page: multiple choice, not graded. Mark the right answer of each.',
-    description: 'Under the Practice questions heading: where they appear in the course and what to do.',
+    defaultMessage: 'The practice questions: multiple choice, not graded. Mark the right answer of each.',
+    description: 'Under the Check page heading: what the page holds and what to do.',
   },
   reflectionNote: {
     id: 'studio-extension.courseFromRecording.shape.reflectionNote',
-    defaultMessage: 'The Reflect page: questions for the learner to think over. Nothing is submitted.',
-    description: 'Under the Reflection questions heading: where they appear in the course.',
+    defaultMessage: 'Questions for the learner to think over. Nothing is submitted.',
+    description: 'Under the Reflect page heading: what the page holds.',
+  },
+  unitListen: {
+    id: 'studio-extension.courseFromRecording.shape.unitListen',
+    defaultMessage: 'Listen page',
+    description: 'Heading of the first page (unit) of a lesson in the course.',
+  },
+  unitKeyPoints: {
+    id: 'studio-extension.courseFromRecording.shape.unitKeyPoints',
+    defaultMessage: 'Key points page',
+    description: 'Heading of the second page (unit) of a lesson in the course.',
+  },
+  unitCheck: {
+    id: 'studio-extension.courseFromRecording.shape.unitCheck',
+    defaultMessage: 'Check page',
+    description: 'Heading of the third page (unit) of a lesson in the course: the practice questions.',
+  },
+  unitReflect: {
+    id: 'studio-extension.courseFromRecording.shape.unitReflect',
+    defaultMessage: 'Reflect page',
+    description: 'Heading of the fourth page (unit) of a lesson in the course: the reflection questions.',
+  },
+  listenUnitNote: {
+    id: 'studio-extension.courseFromRecording.shape.listenUnitNote',
+    defaultMessage: 'The lesson’s part of the recording, teacher and translator, with the teacher’s words written out. Its words were corrected on the transcript step.',
+    description: 'Under the Listen page heading: what the page holds.',
+  },
+  keyPointsUnitNote: {
+    id: 'studio-extension.courseFromRecording.shape.keyPointsUnitNote',
+    defaultMessage: 'Opens with the lesson’s main content, what it teaches written out, then lists its key points.',
+    description: 'Under the Key points page heading: what the page holds.',
+  },
+  unitLeftOut: {
+    id: 'studio-extension.courseFromRecording.shape.unitLeftOut',
+    defaultMessage: 'Empty, so this page won’t be in the course.',
+    description: 'On a page (unit) of a lesson with nothing on it: it is left out of the course.',
   },
   partCount: {
     id: 'studio-extension.courseFromRecording.shape.partCount',
     defaultMessage: '{count} of {max}',
-    description: 'Beside a list’s heading: how many it has, of the most Studio takes, e.g. "4 of 10".',
+    description: 'Beside a page’s or list’s heading: how many it has, of the most Studio takes, e.g. "4 of 10".',
   },
   keyPoint: {
     id: 'studio-extension.courseFromRecording.shape.keyPoint',
@@ -115,11 +140,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.shape.addKeyPoint',
     defaultMessage: 'Add a key point',
     description: 'Adds an empty key point to a lesson.',
-  },
-  questions: {
-    id: 'studio-extension.courseFromRecording.shape.questions',
-    defaultMessage: 'Practice questions',
-    description: 'Heading of a lesson’s multiple-choice questions (not graded).',
   },
   question: {
     id: 'studio-extension.courseFromRecording.shape.question',
@@ -155,11 +175,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.shape.removeQuestion',
     defaultMessage: 'Remove question {number}',
     description: 'Removes a question from a lesson.',
-  },
-  reflection: {
-    id: 'studio-extension.courseFromRecording.shape.reflection',
-    defaultMessage: 'Reflection questions',
-    description: 'Heading of a lesson’s open questions to reflect on.',
   },
   reflectionQuestion: {
     id: 'studio-extension.courseFromRecording.shape.reflectionQuestion',

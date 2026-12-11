@@ -434,6 +434,29 @@ describe('practice questions', () => {
   });
 });
 
+it('shows an open lesson as the pages it becomes, and says when a page will be left out', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+  const row = lessonRow('སྐྱབས་འགྲོ།');
+
+  // In the course's order, each holding its own part of the lesson.
+  expect(within(row).getAllByRole('heading', { level: 3 }).map((heading) => heading.firstChild?.textContent)).toEqual([
+    'Listen page', 'Key points page', 'Check page', 'Reflect page',
+  ]);
+  const page = (name: string) => within(row).getByRole('region', { name: new RegExp(`^${name}`) });
+  expect(within(page('Listen page')).getByRole('button', { name: text(messages.showTranscript) })).not.toBeNull();
+  expect(within(page('Key points page')).getByRole('textbox', { name: text(messages.mainContent) })).not.toBeNull();
+  expect(within(page('Key points page')).getByRole('textbox', { name: 'Key point 1' })).not.toBeNull();
+  expect(within(page('Check page')).getByRole('textbox', { name: 'Question 1' })).not.toBeNull();
+  expect(within(page('Reflect page')).getByRole('textbox', { name: 'Reflection question 1' })).not.toBeNull();
+  expect(within(row).queryByText(text(messages.unitLeftOut))).toBeNull();
+
+  // With no reflection questions, the Reflect page won't be written.
+  await user.click(within(page('Reflect page')).getByRole('button', { name: 'Remove Reflection question 1' }));
+  expect(within(page('Reflect page')).getByText(text(messages.unitLeftOut))).not.toBeNull();
+});
+
 describe('reordering by dragging', () => {
   // jsdom lays nothing out: each element is put 40px below the one before it, in a tall list.
   beforeEach(() => {
