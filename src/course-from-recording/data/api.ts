@@ -151,16 +151,22 @@ export interface NewJob {
 export interface LatestJob {
   /** The course's latest job, or null if it has none yet. */
   job: Job | null;
+  /** The course's name in Studio, or null if Studio couldn't read it. */
+  courseName: string | null;
   /** The largest recording Studio accepts (its COURSE_FROM_RECORDING_MAX_UPLOAD_MB setting). */
   maxUploadMb: number;
 }
 
-/** The course's latest job, and Studio's upload limit. */
+/** The course's latest job, its name, and Studio's upload limit. */
 export async function getLatestJob(courseId: string): Promise<LatestJob> {
   const { data } = await getAuthenticatedHttpClient().get(`${getApiBaseUrl()}/jobs/`, {
     params: { course_id: courseId },
   });
-  return { job: data.job ? camelCaseObject(data.job) : null, maxUploadMb: data.max_upload_mb };
+  return {
+    job: data.job ? camelCaseObject(data.job) : null,
+    courseName: data.course_name || null,
+    maxUploadMb: data.max_upload_mb,
+  };
 }
 
 const detailsPayload = (details: RecordingDetails) => ({

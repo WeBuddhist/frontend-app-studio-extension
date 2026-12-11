@@ -113,12 +113,62 @@ const messages = defineMessages({
   },
   listenUnitNote: {
     id: 'studio-extension.courseFromRecording.shape.listenUnitNote',
-    defaultMessage: 'The lesson’s part of the recording, teacher and translator, with the teacher’s words written out. Its words were corrected on the transcript step.',
+    defaultMessage: 'The teacher’s Tibetan and the translation as two recordings, then the teacher’s words written out.',
     description: 'Under the Listen page heading: what the page holds.',
+  },
+  trackTeacher: {
+    id: 'studio-extension.courseFromRecording.shape.trackTeacher',
+    defaultMessage: 'Teacher, in Tibetan',
+    description: 'One of a lesson’s two recordings on its Listen page: the teacher’s parts (and any chanting).',
+  },
+  trackTranslator: {
+    id: 'studio-extension.courseFromRecording.shape.trackTranslator',
+    defaultMessage: 'Translator',
+    description: 'One of a lesson’s two recordings on its Listen page: the translator’s parts.',
+  },
+  trackWhole: {
+    id: 'studio-extension.courseFromRecording.shape.trackWhole',
+    defaultMessage: 'Teacher and translator',
+    description: 'The lesson as recorded, when the transcript (which tells the voices apart) can’t be loaded.',
+  },
+  playTrack: {
+    id: 'studio-extension.courseFromRecording.shape.playTrack',
+    defaultMessage: 'Play “{track}”, {time} of {total}',
+    description: 'Accessible name of a recording’s play button on a lesson’s Listen page, with where it is.',
+  },
+  pauseTrack: {
+    id: 'studio-extension.courseFromRecording.shape.pauseTrack',
+    defaultMessage: 'Pause “{track}”, {time} of {total}',
+    description: 'Accessible name of a recording’s button while it plays.',
+  },
+  seekTrack: {
+    id: 'studio-extension.courseFromRecording.shape.seekTrack',
+    defaultMessage: 'Where in “{track}”',
+    description: 'Accessible name of a recording’s position bar, moved to play from another place.',
+  },
+  trackTime: {
+    id: 'studio-extension.courseFromRecording.shape.trackTime',
+    defaultMessage: '{time} / {total}',
+    description: 'Beside a recording: the time played and its length, e.g. "0:12 / 0:38".',
+  },
+  trackTimeSpoken: {
+    id: 'studio-extension.courseFromRecording.shape.trackTimeSpoken',
+    defaultMessage: '{time} of {total}',
+    description: 'Read out by screen readers for a recording’s position bar, e.g. "0:12 of 0:38".',
+  },
+  tracksNote: {
+    id: 'studio-extension.courseFromRecording.shape.tracksNote',
+    defaultMessage: 'In the course, each part starts and ends at a natural pause, so it may differ by a second.',
+    description: 'Under a lesson’s two recordings: how they are played before the course is made.',
+  },
+  tracksLoading: {
+    id: 'studio-extension.courseFromRecording.shape.tracksLoading',
+    defaultMessage: 'Loading the recordings…',
+    description: 'While the transcript, which tells the two recordings apart, loads.',
   },
   keyPointsUnitNote: {
     id: 'studio-extension.courseFromRecording.shape.keyPointsUnitNote',
-    defaultMessage: 'Opens with the lesson’s main content, what it teaches written out, then lists its key points.',
+    defaultMessage: 'The lesson’s main content, then its key points.',
     description: 'Under the Key points page heading: what the page holds.',
   },
   unitLeftOut: {
@@ -313,8 +363,18 @@ const messages = defineMessages({
   },
   reset: {
     id: 'studio-extension.courseFromRecording.shape.reset',
-    defaultMessage: 'Reset to suggestion',
-    description: 'Puts the lesson back as SherabAI suggested it.',
+    defaultMessage: 'Reset to SherabAI’s suggestion',
+    description: 'In a lesson’s ⋯ menu: puts the lesson back as SherabAI suggested it.',
+  },
+  resetDescription: {
+    id: 'studio-extension.courseFromRecording.shape.resetDescription',
+    defaultMessage: 'Undo your changes to this lesson',
+    description: 'Under "Reset to SherabAI’s suggestion" in a lesson’s ⋯ menu: what it does.',
+  },
+  lessonMore: {
+    id: 'studio-extension.courseFromRecording.shape.lessonMore',
+    defaultMessage: 'More for “{title}”',
+    description: 'Accessible name of a lesson’s ⋯ button, which opens its menu (Reset to SherabAI’s suggestion).',
   },
   resetConfirm: {
     id: 'studio-extension.courseFromRecording.shape.resetConfirm',
@@ -330,26 +390,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.shape.resetCancel',
     defaultMessage: 'Cancel',
     description: 'Keeps the lesson as it is.',
-  },
-  listen: {
-    id: 'studio-extension.courseFromRecording.shape.listen',
-    defaultMessage: 'Listen to “{title}”, {minutes} min',
-    description: 'Accessible name of a lesson’s play button, which shows the lesson’s length.',
-  },
-  stop: {
-    id: 'studio-extension.courseFromRecording.shape.stop',
-    defaultMessage: 'Stop “{title}”, {time} left',
-    description: 'Accessible name of a lesson’s play button while the lesson plays.',
-  },
-  timeLeft: {
-    id: 'studio-extension.courseFromRecording.shape.timeLeft',
-    defaultMessage: '{time} left',
-    description: 'On a lesson’s play button while it plays: how long until the lesson ends, e.g. "0:42 left".',
-  },
-  listenTip: {
-    id: 'studio-extension.courseFromRecording.shape.listenTip',
-    defaultMessage: 'Plays this lesson’s part of the recording, teacher and translator together. Its audio in the course may start or end a second differently.',
-    description: 'Tooltip of a lesson’s play button.',
   },
   playFrom: {
     id: 'studio-extension.courseFromRecording.shape.playFrom',

@@ -6,10 +6,20 @@ const messages = defineMessages({
     defaultMessage: 'Create a course from a teaching recording',
     description: 'Heading of the course-from-recording tool.',
   },
+  moreActions: {
+    id: 'studio-extension.courseFromRecording.moreActions',
+    defaultMessage: 'More actions',
+    description: 'Accessible name of the ⋯ button beside the tool’s heading, which opens a menu with Start over.',
+  },
+  startOverDescription: {
+    id: 'studio-extension.courseFromRecording.startOverDescription',
+    defaultMessage: 'Delete what has been made and begin again',
+    description: 'Under "Start over" in the ⋯ menu: what it does.',
+  },
   courseLabel: {
     id: 'studio-extension.courseFromRecording.courseLabel',
-    defaultMessage: 'Course: {courseId}',
-    description: 'Shows which course the recording will be turned into.',
+    defaultMessage: 'Course:',
+    description: 'Read out by screen readers before the course’s name, under the tool’s heading.',
   },
   loading: {
     id: 'studio-extension.courseFromRecording.loading',
@@ -24,7 +34,7 @@ const messages = defineMessages({
   stepsLabel: {
     id: 'studio-extension.courseFromRecording.stepsLabel',
     defaultMessage: 'Steps',
-    description: 'Accessible name of the step bar at the top of the tool.',
+    description: 'Accessible name of the list of steps down the left of the tool.',
   },
   stepUpload: {
     id: 'studio-extension.courseFromRecording.stepUpload',

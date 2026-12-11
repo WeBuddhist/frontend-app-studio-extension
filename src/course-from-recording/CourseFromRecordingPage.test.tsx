@@ -43,8 +43,12 @@ const renderAt = (path: string) => render(
   </IntlProvider>,
 );
 
-// Studio's answer: the latest job, and its upload limit.
-const latest = (job: api.Job | null) => ({ job, maxUploadMb: 2048 });
+const COURSE_NAME = 'Introduction to the Middle Way';
+
+// Studio's answer: the latest job, the course's name, and its upload limit.
+const latest = (job: api.Job | null, courseName: string | null = COURSE_NAME) => ({
+  job, courseName, maxUploadMb: 2048,
+});
 
 beforeEach(() => jest.resetAllMocks());
 
@@ -54,9 +58,18 @@ it('opens the upload screen for a course with no recording yet', async () => {
   renderAt(`/course-from-recording/${COURSE_ID}`);
 
   expect(screen.getByRole('heading', { name: messages.title.defaultMessage })).not.toBeNull();
-  expect(screen.getByText(`Course: ${COURSE_ID}`)).not.toBeNull();
   expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+  expect(screen.getByText(COURSE_NAME)).not.toBeNull();
+  expect(screen.queryByText(COURSE_ID)).toBeNull();
   expect(mockedApi.getLatestJob).toHaveBeenCalledWith(COURSE_ID);
+});
+
+it("shows the course's id when Studio couldn't read its name", async () => {
+  mockedApi.getLatestJob.mockResolvedValue(latest(null, null));
+
+  renderAt(`/course-from-recording/${COURSE_ID}`);
+
+  expect(await screen.findByText(COURSE_ID)).not.toBeNull();
 });
 
 const runningJob = (changes: Partial<api.Job> = {}) => ({
@@ -198,21 +211,23 @@ describe('starting over', () => {
   });
 
   const openConfirmation = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(await screen.findByRole('button', { name: text(startOverMessages.startOver) }));
+    // Start over is in the ⋯ menu beside the course name.
+    await user.click(await screen.findByRole('button', { name: text(messages.moreActions) }));
+    await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
     return screen.getByRole('region', { name: text(startOverMessages.title) });
   };
 
   it('is offered on every step after the upload, but not on the upload itself', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(runningJob()));
     renderAt(`/course-from-recording/${COURSE_ID}`);
-    expect(await screen.findByRole('button', { name: text(startOverMessages.startOver) })).not.toBeNull();
+    expect(await screen.findByRole('button', { name: text(messages.moreActions) })).not.toBeNull();
   });
 
   it('is not offered before there is a recording', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(null));
     renderAt(`/course-from-recording/${COURSE_ID}`);
     expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
   it('says what is deleted, and that transcribing again is paid for again', async () => {
@@ -340,6 +355,7 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     await user.type(await screen.findByDisplayValue('སྐྱབས་འགྲོ།'), 'ཆེན་པོ།');
+    await user.click(screen.getByRole('button', { name: text(messages.moreActions) }));
     await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
     await user.click(screen.getByRole('button', { name: text(startOverMessages.cancel) }));
 
@@ -357,7 +373,7 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
   it('adds another recording from the finished course, with an empty form', async () => {
@@ -370,7 +386,7 @@ describe('the course', () => {
     expect(screen.getByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
     expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull(); // not filled in from the last recording
     expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepUpload));
-    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
   it('opens the upload form when the finished course’s sections have all been deleted since', async () => {

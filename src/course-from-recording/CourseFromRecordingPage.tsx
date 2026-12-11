@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
-  Alert, Button, Container, Spinner,
+  Alert, Container, Icon, Spinner,
 } from '@openedx/paragon';
-import { RestartAlt } from '@openedx/paragon/icons';
+import { DeleteSweep, GraphicEq, MenuBook } from '@openedx/paragon/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 
@@ -12,6 +12,7 @@ import type { Job, LatestJob } from './data/api';
 import { allSectionsDeleted } from './data/draft';
 import FailedScreen from './failed/FailedScreen';
 import messages from './messages';
+import MoreMenu from './MoreMenu';
 import ProgressScreen from './progress/ProgressScreen';
 import StartOverScreen from './start-over/StartOverScreen';
 import type { RecordingChoice } from './start-over/StartOverScreen';
@@ -30,8 +31,8 @@ const POLL_MILLISECONDS = 5000;
 
 /**
  * The course-from-recording tool: turns a teaching recording into this course's outline.
- * One route for the whole tool. The step bar at the top shows every step; below it, each step has its
- * own screen, and the page opens the one the course's latest job has reached.
+ * One route for the whole tool. Under the tool's name and the course's, the list of steps runs down the left;
+ * beside it, each step has its own screen, and the page opens the one the course's latest job has reached.
  */
 const CourseFromRecordingPage = () => {
   const intl = useIntl();
@@ -161,32 +162,47 @@ const CourseFromRecordingPage = () => {
 
   return (
     <Container size="lg" className="course-from-recording">
-      <h1 className="course-from-recording__title">{intl.formatMessage(messages.title)}</h1>
-      <div className="course-from-recording__meta">
-        <p className="course-from-recording__course">
-          {intl.formatMessage(messages.courseLabel, { courseId })}
-        </p>
+      <header className="course-from-recording__header">
+        <span className="course-from-recording__mark" aria-hidden="true">
+          <Icon src={GraphicEq} />
+        </span>
+        <div className="course-from-recording__heading">
+          <h1 className="course-from-recording__title">{intl.formatMessage(messages.title)}</h1>
+          {loaded && (
+            <p className="course-from-recording__course">
+              <Icon src={MenuBook} className="course-from-recording__course-icon" />
+              <span className="sr-only">{intl.formatMessage(messages.courseLabel)}</span>
+              {/* The id only when Studio couldn't read the course's name. */}
+              <span className="course-from-recording__course-name">{latestJob.data?.courseName || courseId}</span>
+            </p>
+          )}
+        </div>
         {/* On every step after the upload: delete what was made so far and begin again. Not once the course is
             written: the next recording is added with "Add another recording". */}
         {loaded && !showUpload && !confirmStartOver && job?.status !== 'course_ready' && (
-          <Button
-            variant="link"
-            size="sm"
-            iconBefore={RestartAlt}
-            className="course-from-recording__start-over"
-            onClick={() => setConfirmStartOver('keep')}
-          >
-            {intl.formatMessage(startOverMessages.startOver)}
-          </Button>
+          <MoreMenu
+            id="course-from-recording-more"
+            label={intl.formatMessage(messages.moreActions)}
+            className="course-from-recording__more"
+            items={[{
+              label: intl.formatMessage(startOverMessages.startOver),
+              description: intl.formatMessage(messages.startOverDescription),
+              icon: DeleteSweep,
+              danger: true,
+              onClick: () => setConfirmStartOver('keep'),
+            }]}
+          />
         )}
+      </header>
+      <div className="course-from-recording__body">
+        {loaded && (
+          <ToolSteps
+            steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
+            current={showUpload ? 'upload' : currentStep(job)}
+          />
+        )}
+        <div className="course-from-recording__screen">{content}</div>
       </div>
-      {loaded && (
-        <ToolSteps
-          steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
-          current={showUpload ? 'upload' : currentStep(job)}
-        />
-      )}
-      {content}
     </Container>
   );
 };

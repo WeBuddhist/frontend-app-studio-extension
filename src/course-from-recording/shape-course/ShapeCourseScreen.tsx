@@ -1,14 +1,14 @@
 import {
   useEffect, useMemo, useRef, useState,
 } from 'react';
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import { camelCaseObject } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
-  Alert, Button, Form, Icon, IconButton, OverlayTrigger, Tooltip,
+  Alert, Button, Form, Icon, IconButton,
 } from '@openedx/paragon';
 import {
-  Add, ExpandLess, ExpandMore, PlayArrow, RestartAlt, Stop,
+  Add, ExpandLess, ExpandMore, Pause, PlayArrow, Undo,
 } from '@openedx/paragon/icons';
 
 import { apiErrorMessage, buildCourse, saveCourseDraft } from '../data/api';
@@ -21,9 +21,14 @@ import {
 import { clock } from '../data/format';
 import useServiceFile from '../data/useServiceFile';
 import { SPEAKERS } from '../transcript/TranscriptScreen';
+import MoreMenu from '../MoreMenu';
 import BinIcon from './BinIcon';
 import messages from './messages';
 import { SortableList, SortableRow } from './Sortable';
+import {
+  lessonTracks, recordingTimeAt, trackLength, trackOf, trackTimeAt,
+} from './tracks';
+import type { Piece } from './tracks';
 
 // Changes are saved this long after the author stops typing.
 const SAVE_AFTER_MS = 800;
@@ -39,6 +44,9 @@ const isTransient = (error: unknown) => {
 type Message = typeof messages.title;
 type SaveState = 'saved' | 'saving' | 'failed';
 type ListField = 'keyPoints' | 'reflection';
+/** What is playing: one of a lesson's recordings ('bo', 'translator', 'whole') or one transcript line ('line'). */
+type Playing = { lesson: string, track: string };
+const keyOf = ({ lesson, track }: Playing) => `${lesson}:${track}`;
 
 const badQuestion = ({ question, options }: DraftQuestion) => {
   const texts = options.map((option) => option.trim());
@@ -133,8 +141,10 @@ const ShapeCourseScreen = ({
   const [confirmReset, setConfirmReset] = useState<string | null>(null);
   // Shown for whichever lesson is open, once the author asks for it.
   const [showTranscript, setShowTranscript] = useState(false);
-  const [playing, setPlaying] = useState<string | null>(null);
-  // Where in the recording the player is, to the half second, while a lesson plays.
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  // Where each recording was paused (seconds of the recording, by keyOf), to go on from there.
+  const [resumeAt, setResumeAt] = useState<Record<string, number>>({});
+  // Where in the recording the player is, to the half second, while something plays.
   const [position, setPosition] = useState(0);
 
   // SherabAI's suggestion as it was first made, for "Reset to suggestion".
@@ -153,13 +163,16 @@ const ShapeCourseScreen = ({
     wantTranscript ? job.downloads?.transcriptJson : undefined,
   );
 
-  // Listening: one player for the screen, stopped at the end of the lesson being heard. The audio link expires
-  // after an hour; if it has, the page fetches a fresh one and the lesson plays again from where it was asked to
-  // (once: a second failure is not an expired link).
+  // Listening: one player for the screen, on the cleaned recording. What it plays is a list of stretches (a
+  // voice's parts of a lesson, or one transcript line), heard one after another, skipping what lies between. The
+  // audio link expires after an hour; if it has, the page fetches a fresh one and the same plays again from where it
+  // was asked to (once: a second failure is not an expired link).
   const player = useRef<HTMLAudioElement>(null);
-  const playEnd = useRef<number | null>(null);
-  const wanted = useRef<{ lesson: DraftLesson, from: number } | null>(null);
+  const queue = useRef<{ pieces: Piece[], index: number } | null>(null);
+  const wanted = useRef<{ key: Playing, pieces: Piece[], from: number } | null>(null);
   const refreshed = useRef(false);
+  // Set when what is playing reaches its end, so the pause that follows starts it over next time.
+  const ended = useRef(false);
   const transcriptList = useRef<HTMLOListElement>(null);
   const clean = job.downloads?.clean;
 
@@ -299,19 +312,69 @@ const ShapeCourseScreen = ({
     setConfirmReset(null);
   };
 
-  /** Plays the lesson from ``from`` (its start, or a transcript line's) to its end. */
-  const listen = (lesson: DraftLesson, from = lesson.start) => {
+  /**
+   * Plays ``pieces`` of the recording one after another, from ``from`` (by default, or once past the end, the first
+   * one's start). What was playing before keeps its place, to go on from there.
+   */
+  const playPieces = (key: Playing, pieces: Piece[], from = pieces[0]?.start ?? 0) => {
     const audio = player.current;
-    if (!audio) { return; }
-    wanted.current = { lesson, from };
-    playEnd.current = lesson.end;
-    audio.currentTime = from;
-    setPosition(from);
-    setPlaying(lesson.id);
+    if (!audio || !pieces.length) { return; }
+    let index = pieces.findIndex((piece) => piece.end > from);
+    const start = index < 0 ? pieces[0].start : Math.max(from, pieces[index].start);
+    if (index < 0) { index = 0; }
+    if (playing && keyOf(playing) !== keyOf(key)) {
+      const was = keyOf(playing);
+      const at = audio.currentTime;
+      setResumeAt((places) => ({ ...places, [was]: at }));
+    }
+    queue.current = { pieces, index };
+    wanted.current = { key, pieces, from: start };
+    audio.currentTime = start;
+    setPosition(start);
+    setPlaying(key);
     audio.play().catch(() => {});
   };
+  /** At the end of a stretch, on to the next (skipping the other voice), or stop after the last. */
+  const follow = () => {
+    const { current } = queue;
+    const audio = player.current;
+    if (!audio || !current || audio.currentTime < current.pieces[current.index].end) { return; }
+    if (current.index + 1 < current.pieces.length) {
+      current.index += 1;
+      audio.currentTime = current.pieces[current.index].start;
+    } else {
+      ended.current = true;
+      audio.pause();
+    }
+  };
+  /** Moves a recording to ``time`` (seconds of the recording's own length): now if it is playing, else for later. */
+  const seek = (key: Playing, pieces: Piece[], time: number) => {
+    const at = recordingTimeAt(pieces, time);
+    const audio = player.current;
+    if (audio && queue.current && playing && keyOf(playing) === keyOf(key)) {
+      queue.current.index = Math.max(0, pieces.findIndex((piece) => piece.end > at));
+      audio.currentTime = at;
+      setPosition(at);
+    } else {
+      setResumeAt((places) => ({ ...places, [keyOf(key)]: at }));
+    }
+  };
+  // While playing, look many times a second (more often than the player's own time updates), so the jump past the
+  // other voice comes before it is heard.
   useEffect(() => {
-    if (wanted.current && refreshed.current) { listen(wanted.current.lesson, wanted.current.from); }
+    if (!playing || typeof requestAnimationFrame !== 'function') { return undefined; }
+    let frame = 0;
+    const look = () => {
+      follow();
+      frame = requestAnimationFrame(look);
+    };
+    frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (wanted.current && refreshed.current) {
+      playPieces(wanted.current.key, wanted.current.pieces, wanted.current.from);
+    }
   }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAudioError = () => {
     if (refreshed.current) {
@@ -331,7 +394,7 @@ const ShapeCourseScreen = ({
   const tooBigForOne = kept.length > DRAFT_LIMITS.sectionLessons;
 
   // The transcript line being heard: the last of the playing lesson's lines to have started.
-  const playingLesson = playing ? lessonsOf(draft).find((lesson) => lesson.id === playing) : undefined;
+  const playingLesson = playing ? lessonsOf(draft).find((lesson) => lesson.id === playing.lesson) : undefined;
   let nowLine = -1;
   if (playingLesson && transcript.data) {
     for (let index = playingLesson.firstLine; index <= playingLesson.lastLine; index += 1) {
@@ -593,8 +656,22 @@ const ShapeCourseScreen = ({
     );
   };
 
+  /**
+   * A transcript line's time: its voice's recording (the teacher's or the translator's) from that line on, as in
+   * the course; or, for a voice in neither (or a part too short to be kept), just that line.
+   */
+  const playLine = (lesson: DraftLesson, line: TranscriptLine) => {
+    const track = trackOf(line.speaker);
+    const pieces = track && transcript.data ? lessonTracks(transcript.data, lesson)[track] : undefined;
+    if (track && pieces?.some((piece) => piece.start < line.end && piece.end > line.start)) {
+      playPieces({ lesson: lesson.id, track }, pieces, line.start);
+    } else {
+      playPieces({ lesson: lesson.id, track: 'line' }, [{ start: line.start, end: line.end }]);
+    }
+  };
+
   // What was said in the lesson, read-only: the author's corrections in, the parts not written down as short rows.
-  // A line's time plays the lesson from there; while the lesson plays, the line being heard is marked.
+  // A line's time plays its voice from there; while the lesson plays, the line being heard is marked.
   const transcriptPanel = (lesson: DraftLesson) => {
     if (transcript.isError || !job.downloads?.transcriptJson) {
       return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptError)}</p>;
@@ -622,7 +699,7 @@ const ShapeCourseScreen = ({
                   type="button"
                   className={`recording-shape__transcript-time${now ? ' recording-shape__transcript-time--active' : ''}`}
                   aria-label={intl.formatMessage(messages.playFrom, { time })}
-                  onClick={() => listen(lesson, line.start)}
+                  onClick={() => playLine(lesson, line)}
                 >
                   <Icon src={PlayArrow} />
                   {time}
@@ -643,31 +720,74 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // A lesson's play button, the tool's play pill: how long the lesson is, or how long is left while it plays.
-  const listenButton = (lesson: DraftLesson) => {
-    const minutes = lessonMinutes(lesson);
-    const isPlaying = playing === lesson.id;
-    const left = clock(Math.max(0, lesson.end - position));
+  // One of the lesson's recordings on its Listen page, as a small player: play/pause (going on from where it was
+  // paused), its name, the time played and its length, and a bar to move through it (by pointer or arrow keys).
+  const trackRow = (lesson: DraftLesson, track: string, name: string, pieces: Piece[]) => {
+    const key = { lesson: lesson.id, track };
+    const isPlaying = playing?.lesson === lesson.id && playing.track === track;
+    const total = trackLength(pieces);
+    const place = isPlaying ? position : resumeAt[keyOf(key)];
+    const elapsed = place === undefined ? 0 : Math.min(total, trackTimeAt(pieces, place));
+    const times = { track: name, time: clock(elapsed), total: clock(total) };
+    // The bar moves in half seconds: its dot and its filled part both use the time rounded to that, so the filled
+    // line always ends at the dot (the browser would otherwise put the dot on the nearest half second and the fill
+    // on the exact time, which shows as a gap on a short recording).
+    const barEnd = Math.round(total * 2) / 2;
+    const barAt = Math.min(barEnd, Math.round(elapsed * 2) / 2);
     return (
-      <OverlayTrigger
-        placement="top"
-        overlay={<Tooltip id={`recording-shape-${lesson.id}-listen`}>{intl.formatMessage(messages.listenTip)}</Tooltip>}
-      >
+      <li key={track} className={`recording-shape__track${isPlaying ? ' recording-shape__track--active' : ''}`}>
         <button
           type="button"
-          className={`recording-shape__listen${isPlaying ? ' recording-shape__listen--active' : ''}`}
-          aria-label={isPlaying
-            ? intl.formatMessage(messages.stop, { title: lesson.title, time: left })
-            : intl.formatMessage(messages.listen, { title: lesson.title, minutes })}
-          aria-pressed={isPlaying}
-          onClick={() => (isPlaying ? player.current?.pause() : listen(lesson))}
+          className="recording-shape__play"
+          aria-label={intl.formatMessage(isPlaying ? messages.pauseTrack : messages.playTrack, times)}
+          onClick={() => (isPlaying ? player.current?.pause() : playPieces(key, pieces, place))}
         >
-          <Icon src={isPlaying ? Stop : PlayArrow} />
-          {isPlaying
-            ? intl.formatMessage(messages.timeLeft, { time: left })
-            : intl.formatMessage(messages.minutes, { minutes })}
+          <span className="recording-shape__play-icon">
+            <Icon src={isPlaying ? Pause : PlayArrow} />
+          </span>
         </button>
-      </OverlayTrigger>
+        <span className="recording-shape__track-name">{name}</span>
+        <span className="recording-shape__track-time">{intl.formatMessage(messages.trackTime, times)}</span>
+        <input
+          type="range"
+          className="recording-shape__seek"
+          min={0}
+          max={barEnd}
+          step={0.5}
+          value={barAt}
+          aria-label={intl.formatMessage(messages.seekTrack, times)}
+          aria-valuetext={intl.formatMessage(messages.trackTimeSpoken, times)}
+          style={{ '--recording-played': `${barEnd ? (barAt / barEnd) * 100 : 0}%` } as CSSProperties}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => seek(key, pieces, Number(event.target.value))}
+        />
+      </li>
+    );
+  };
+
+  // The lesson's recordings as the course will have them: the teacher's Tibetan and the translator's part, each on
+  // its own (worked out from who speaks when in the transcript). Without the transcript, the lesson as recorded.
+  const lessonPlayers = (lesson: DraftLesson) => {
+    if (!clean) { return null; }
+    if (!transcript.data && !transcript.isError && job.downloads?.transcriptJson) {
+      return <p className="recording-shape__unit-note">{intl.formatMessage(messages.tracksLoading)}</p>;
+    }
+    const tracks = transcript.data ? lessonTracks(transcript.data, lesson) : null;
+    const rows = tracks
+      ? [
+        tracks.bo && trackRow(lesson, 'bo', intl.formatMessage(messages.trackTeacher), tracks.bo),
+        tracks.translator && trackRow(
+          lesson,
+          'translator',
+          intl.formatMessage(messages.trackTranslator),
+          tracks.translator,
+        ),
+      ]
+      : [trackRow(lesson, 'whole', intl.formatMessage(messages.trackWhole), [{ start: lesson.start, end: lesson.end }])];
+    return (
+      <div className="recording-shape__tracks">
+        <ul className="recording-shape__track-list">{rows}</ul>
+        <p className="recording-shape__unit-note">{intl.formatMessage(messages.tracksNote)}</p>
+      </div>
     );
   };
 
@@ -689,6 +809,7 @@ const ShapeCourseScreen = ({
           note: messages.listenUnitNote,
           children: (
             <>
+              {lessonPlayers(lesson)}
               <Button
                 variant="link"
                 size="sm"
@@ -811,11 +932,9 @@ const ShapeCourseScreen = ({
               updateLesson(lesson.id, () => ({ title: event.target.value }))
             )}
           />
-          {clean ? listenButton(lesson) : (
-            <span className="recording-shape__minutes">
-              {intl.formatMessage(messages.minutes, { minutes: lessonMinutes(lesson) })}
-            </span>
-          )}
+          <span className="recording-shape__minutes">
+            {intl.formatMessage(messages.minutes, { minutes: lessonMinutes(lesson) })}
+          </span>
           <Button
             variant="tertiary"
             size="sm"
@@ -823,45 +942,56 @@ const ShapeCourseScreen = ({
             iconAfter={isOpen ? ExpandLess : ExpandMore}
             aria-expanded={isOpen}
             aria-label={isOpen ? undefined : intl.formatMessage(messages.reviewLesson, { title: lesson.title })}
-            onClick={() => setOpen(isOpen ? null : lesson.id)}
+            onClick={() => {
+              const next = isOpen ? null : lesson.id;
+              // The player is on the open lesson's Listen page: closing it (or opening another) stops it.
+              if (playing && playing.lesson !== next) { player.current?.pause(); }
+              setOpen(next);
+              // The Listen page works out its two recordings from the transcript.
+              setWantTranscript(true);
+            }}
           >
             {intl.formatMessage(isOpen ? messages.close : messages.review)}
           </Button>
+          {/* The lesson's rare action, out of the way: back to SherabAI's suggestion (once it has changed). */}
+          {suggestion && (
+            <MoreMenu
+              id={`recording-shape-${lesson.id}-more`}
+              label={intl.formatMessage(messages.lessonMore, { title: lesson.title })}
+              className="recording-shape__more"
+              items={[{
+                label: intl.formatMessage(messages.reset),
+                description: intl.formatMessage(messages.resetDescription),
+                icon: Undo,
+                disabled: sameText(lesson, suggestion),
+                onClick: () => setConfirmReset(lesson.id),
+              }]}
+            />
+          )}
         </div>
+        {suggestion && confirmReset === lesson.id && (
+          // Under the lesson's row, as on the Start over screen: Cancel, then the red button that discards.
+          <div className="recording-shape__confirm" role="group">
+            <span>{intl.formatMessage(messages.resetConfirm)}</span>
+            <Button variant="tertiary" size="sm" onClick={() => setConfirmReset(null)}>
+              {intl.formatMessage(messages.resetCancel)}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              className="recording-shape__reset-yes"
+              onClick={() => resetLesson(lesson.id)}
+            >
+              {intl.formatMessage(messages.resetYes)}
+            </Button>
+          </div>
+        )}
         {!isOpen && lesson.summary && (
           <p className="recording-shape__preview" lang="bo">{lesson.summary}</p>
         )}
         {isOpen && (
           <div className="recording-shape__details">
             {lessonUnits(lesson)}
-            {suggestion && (confirmReset === lesson.id ? (
-              // As on the Start over screen: Cancel, then the red button that discards the changes.
-              <div className="recording-shape__confirm" role="group">
-                <span>{intl.formatMessage(messages.resetConfirm)}</span>
-                <Button variant="tertiary" size="sm" onClick={() => setConfirmReset(null)}>
-                  {intl.formatMessage(messages.resetCancel)}
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  className="recording-shape__reset-yes"
-                  onClick={() => resetLesson(lesson.id)}
-                >
-                  {intl.formatMessage(messages.resetYes)}
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="link"
-                size="sm"
-                iconBefore={RestartAlt}
-                className="recording-shape__reset"
-                disabled={sameText(lesson, suggestion)}
-                onClick={() => setConfirmReset(lesson.id)}
-              >
-                {intl.formatMessage(messages.reset)}
-              </Button>
-            ))}
           </div>
         )}
       </li>
@@ -899,17 +1029,28 @@ const ShapeCourseScreen = ({
           src={clean}
           hidden
           onTimeUpdate={(event) => {
-            const now = event.currentTarget.currentTime;
-            if (playEnd.current !== null && now >= playEnd.current) {
-              event.currentTarget.pause();
-              return;
-            }
+            follow();
             // To the half second: enough for the time left and the line being heard, without redrawing
             // the screen at every tick.
-            setPosition(Math.floor(now * 2) / 2);
+            setPosition(Math.floor(event.currentTarget.currentTime * 2) / 2);
           }}
           onPlaying={() => { wanted.current = null; refreshed.current = false; }}
-          onPause={() => { playEnd.current = null; setPlaying(null); }}
+          onPause={(event) => {
+            // Paused: remember where, to go on from there. At its end: start over next time.
+            if (playing) {
+              const was = keyOf(playing);
+              const at = event.currentTarget.currentTime;
+              const done = ended.current;
+              setResumeAt((places) => {
+                const next = { ...places };
+                if (done) { delete next[was]; } else { next[was] = at; }
+                return next;
+              });
+            }
+            ended.current = false;
+            queue.current = null;
+            setPlaying(null);
+          }}
           onError={onAudioError}
         />
       )}

@@ -1,6 +1,6 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import {
-  act, render, screen, waitFor, within,
+  act, fireEvent, render, screen, waitFor, within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -551,14 +551,16 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
     await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
 
-    // Unchanged: nothing to reset.
-    const reset = await within(row).findByRole('button', { name: text(messages.reset) });
-    expect(reset).toHaveProperty('disabled', true);
+    // In the lesson's ⋯ menu; unchanged, there is nothing to reset.
+    await user.click(await within(row).findByRole('button', { name: 'More for “སྐྱབས་འགྲོ།”' }));
+    expect(within(row).getByRole('button', { name: text(messages.reset) })).toHaveProperty('disabled', true);
     expect(global.fetch).toHaveBeenCalledWith(SUGGESTION_URL);
+    await user.keyboard('[Escape]');
 
     await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
     await user.click(within(row).getByRole('button', { name: 'Remove Key point 1' }));
     await user.click(within(row).getByRole('checkbox'));
+    await user.click(within(row).getByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ }));
     await user.click(within(row).getByRole('button', { name: text(messages.reset) }));
     expect(within(row).getByText(text(messages.resetConfirm))).not.toBeNull();
     await user.click(within(row).getByRole('button', { name: text(messages.resetYes) }));
@@ -575,9 +577,10 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
     renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
     await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
-    await within(row).findByRole('button', { name: text(messages.reset) });
+    await within(row).findByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ });
 
     await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
+    await user.click(within(row).getByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ }));
     await user.click(within(row).getByRole('button', { name: text(messages.reset) }));
     await user.click(within(row).getByRole('button', { name: text(messages.resetCancel) }));
 
@@ -588,82 +591,160 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
     const user = userEvent.setup();
     renderScreen();
     await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
-    expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: text(messages.reset) })).toBeNull();
+    expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: /^More for/ })).toBeNull();
   });
 });
 
-describe('listening to a lesson', () => {
+describe('listening to a lesson’s recordings', () => {
   const CLEAN_URL = 'https://s3.example/clean.flac';
-  const listening = (lessons: api.DraftLesson[]) => {
+  const TRANSCRIPT_URL = 'https://s3.example/transcript.json';
+  // The teacher and the translator take turns.
+  const LINES: api.TranscriptLine[] = [
+    {
+      start: 600, end: 630, speaker: 'teacher', text: 'ཀ།', warnings: [],
+    },
+    {
+      start: 630, end: 660, speaker: 'translator', text: null, warnings: [],
+    },
+    {
+      start: 660, end: 700, speaker: 'teacher', text: 'ཁ།', warnings: [],
+    },
+    {
+      start: 700, end: 720, speaker: 'translator', text: null, warnings: [],
+    },
+  ];
+  const listening = (downloads: Partial<api.Job['downloads']> = { clean: CLEAN_URL, transcriptJson: TRANSCRIPT_URL }) => {
     const value = draft();
-    value.sections[0].lessons = lessons;
-    return { courseDraft: value, downloads: { clean: CLEAN_URL } };
+    value.sections[0].lessons = [{
+      ...lesson('s1-l1', 'སེམས་བསྐྱེད།', 2), start: 600, end: 720, firstLine: 0, lastLine: 3,
+    }];
+    return { courseDraft: value, downloads } as Partial<api.Job>;
   };
-  const second = { ...lesson('s1-l2', 'སེམས་བསྐྱེད།', 2), start: 600, end: 720 };
+  const listenPage = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Review the lesson “སེམས་བསྐྱེད།”' }));
+    return within(lessonRow('སེམས་བསྐྱེད།')).getByRole('region', { name: /^Listen page/ });
+  };
 
   beforeEach(() => {
     jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-  });
-
-  it('plays the lesson’s part of the recording and stops at its end', async () => {
-    const user = userEvent.setup();
-    const pause = jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(function stop(this: HTMLMediaElement) {
+    jest.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(function stop(this: HTMLMediaElement) {
       this.dispatchEvent(new Event('pause'));
     });
-    renderScreen(listening([lesson('s1-l1', 'སྐྱབས་འགྲོ།', 9.4), second]));
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => LINES }) as jest.Mock;
+  });
+
+  it('plays the teacher and the translator each on their own, skipping the other voice', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening());
     const audio = document.querySelector('audio') as HTMLAudioElement;
     expect(audio.getAttribute('src')).toBe(CLEAN_URL);
+    const page = await listenPage(user);
 
-    // The button shows how long the lesson is…
-    const button = screen.getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”, 2 min' });
-    expect(button.textContent).toBe('2 min');
-    await user.click(button);
+    // The teacher's turns (30 s and 40 s) and the translator's (30 s and 20 s), with the cut's short silence.
+    const teacher = await within(page).findByRole('button', { name: 'Play “Teacher, in Tibetan”, 0:00 of 1:11' });
+    expect(within(page).getByRole('button', { name: 'Play “Translator”, 0:00 of 0:51' })).not.toBeNull();
+
+    await user.click(teacher);
     expect(audio.currentTime).toBe(600);
     expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(within(page).getByRole('button', { name: 'Pause “Teacher, in Tibetan”, 0:00 of 1:11' })).not.toBeNull();
 
-    // …and, while it plays, how long is left.
-    const row = lessonRow('སེམས་བསྐྱེད།');
-    expect(within(row).getByRole('button', { name: 'Stop “སེམས་བསྐྱེད།”, 2:00 left' })).not.toBeNull();
-    audio.currentTime = 700;
+    // At the end of the teacher's turn, on past the translator to the teacher's next one…
+    audio.currentTime = 630.1;
     act(() => { audio.dispatchEvent(new Event('timeupdate')); });
-    expect(pause).not.toHaveBeenCalled();
-    expect(within(row).getByText('0:20 left')).not.toBeNull();
+    expect(audio.currentTime).toBe(660);
+    expect(window.HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
 
-    audio.currentTime = 720.2;
+    // …and stopped at the end of the last, to start over next time.
+    audio.currentTime = 700.2;
     act(() => { audio.dispatchEvent(new Event('timeupdate')); });
-    expect(pause).toHaveBeenCalled();
-    expect(within(row).getByRole('button', { name: 'Listen to “སེམས་བསྐྱེད།”, 2 min' })).not.toBeNull();
+    expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    expect(within(page).getByRole('button', { name: 'Play “Teacher, in Tibetan”, 0:00 of 1:11' })).not.toBeNull();
+
+    // The translator's recording starts at the translator's first turn.
+    await user.click(within(page).getByRole('button', { name: /^Play “Translator”/ }));
+    expect(audio.currentTime).toBe(630);
   });
 
-  it('explains what it plays when pointed at', async () => {
+  it('goes on from where it was paused', async () => {
     const user = userEvent.setup();
-    renderScreen(listening([second]));
-    await user.hover(screen.getByRole('button', { name: /^Listen to “སེམས་བསྐྱེད།”/ }));
-    expect(await screen.findByText(text(messages.listenTip))).not.toBeNull();
-  });
-
-  it('gets a fresh link when the old one has expired, and plays the lesson again', async () => {
-    const user = userEvent.setup();
-    const { update } = renderScreen(listening([second]));
+    renderScreen(listening());
     const audio = document.querySelector('audio') as HTMLAudioElement;
+    const page = await listenPage(user);
 
-    await user.click(screen.getByRole('button', { name: /^Listen to “སེམས་བསྐྱེད།”/ }));
+    await user.click(await within(page).findByRole('button', { name: /^Play “Teacher, in Tibetan”/ }));
+    audio.currentTime = 615;
+    act(() => { audio.dispatchEvent(new Event('timeupdate')); });
+    await user.click(within(page).getByRole('button', { name: 'Pause “Teacher, in Tibetan”, 0:15 of 1:11' }));
+
+    const play = within(page).getByRole('button', { name: 'Play “Teacher, in Tibetan”, 0:15 of 1:11' });
+    audio.currentTime = 0;
+    await user.click(play);
+    expect(audio.currentTime).toBe(615);
+  });
+
+  it('moves through a recording with its position bar, playing or not', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const audio = document.querySelector('audio') as HTMLAudioElement;
+    const page = await listenPage(user);
+    const bar = await within(page).findByRole('slider', { name: 'Where in “Teacher, in Tibetan”' });
+    expect(bar.getAttribute('aria-valuetext')).toBe('0:00 of 1:11');
+
+    // Not playing: 35 s into the teacher's recording is 4.4 s into the teacher's second turn.
+    fireEvent.change(bar, { target: { value: '35' } });
+    expect(bar.getAttribute('aria-valuetext')).toBe('0:35 of 1:11');
+    await user.click(within(page).getByRole('button', { name: /^Play “Teacher, in Tibetan”/ }));
+    expect(audio.currentTime).toBeCloseTo(664.4);
+
+    // Playing: straight there.
+    fireEvent.change(bar, { target: { value: '10' } });
+    expect(audio.currentTime).toBe(610);
+  });
+
+  it('stops when its lesson is closed, as its player is then out of sight', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+    await user.click(await within(page).findByRole('button', { name: /^Play “Translator”/ }));
+    await user.click(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('button', { name: text(messages.close) }));
+    expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  });
+
+  it('gets a fresh link when the old one has expired, and plays again', async () => {
+    const user = userEvent.setup();
+    const { update } = renderScreen(listening());
+    const audio = document.querySelector('audio') as HTMLAudioElement;
+    const page = await listenPage(user);
+
+    await user.click(await within(page).findByRole('button', { name: /^Play “Translator”/ }));
     act(() => { audio.dispatchEvent(new Event('error')); });
     expect(onLinksExpired).toHaveBeenCalledTimes(1);
 
     const play = window.HTMLMediaElement.prototype.play as jest.Mock;
     play.mockClear();
     audio.currentTime = 0;
-    update({ downloads: { clean: 'https://s3.example/clean.flac?fresh' } });
+    update({ downloads: { clean: `${CLEAN_URL}?fresh`, transcriptJson: TRANSCRIPT_URL } });
 
     await waitFor(() => expect(play).toHaveBeenCalled());
-    expect(audio.currentTime).toBe(600);
+    expect(audio.currentTime).toBe(630);
   });
 
-  it('has no play buttons without the cleaned recording', () => {
-    renderScreen();
-    expect(screen.queryByRole('button', { name: /^Listen to/ })).toBeNull();
+  it('plays the lesson as recorded when the voices can’t be told apart', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening({ clean: CLEAN_URL }));
+    const page = await listenPage(user);
+    await user.click(within(page).getByRole('button', { name: 'Play “Teacher and translator”, 0:00 of 2:00' }));
+    expect((document.querySelector('audio') as HTMLAudioElement).currentTime).toBe(600);
+  });
+
+  it('has nothing to play without the cleaned recording, and shows each lesson’s length', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening({ transcriptJson: TRANSCRIPT_URL }));
     expect(document.querySelector('audio')).toBeNull();
+    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByText('2 min')).not.toBeNull();
+    const page = await listenPage(user);
+    expect(within(page).queryByRole('button', { name: /^Play “/ })).toBeNull();
   });
 });
 
@@ -697,7 +778,7 @@ describe('a lesson’s transcript', () => {
       downloads: { transcriptJson: TRANSCRIPT_URL },
       transcriptEdits: { 2: 'ག་ང་ཅ།' },
     });
-    // Not loaded until it is asked for.
+    // Not loaded until a lesson is opened (its Listen page tells the voices apart from it).
     expect(global.fetch).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
@@ -733,12 +814,17 @@ describe('a lesson’s transcript', () => {
     expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
     const marked = () => row.querySelector('[aria-current="true"]')?.textContent;
     expect(marked()).toContain('ག་ང།');
-    // Still the lesson's end it stops at.
-    expect(within(row).getByText('0:04 left')).not.toBeNull();
+    // The teacher's recording from there: its second turn, after the first (4 s) and the silence between.
+    expect(within(row).getByRole('button', { name: 'Pause “Teacher, in Tibetan”, 0:05 of 0:09' })).not.toBeNull();
 
     audio.currentTime = 10;
     act(() => { audio.dispatchEvent(new Event('timeupdate')); });
     expect(marked()).toContain('Translator');
+
+    // A translator's line plays the translator's recording.
+    await user.click(within(row).getByRole('button', { name: 'Play from 0:04' }));
+    expect(audio.currentTime).toBe(4);
+    expect(within(row).getByRole('button', { name: /^Pause “Translator”/ })).not.toBeNull();
   });
 
   it('says so when the transcript can’t be loaded', async () => {
