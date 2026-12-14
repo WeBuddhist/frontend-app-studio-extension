@@ -29,6 +29,8 @@ import ToolSteps from './ToolSteps';
 import UploadScreen from './upload/UploadScreen';
 
 const POLL_MILLISECONDS = 5000;
+// While SherabAI writes subsections again (combined or split): a little more often, as the author is waiting.
+const COMBINE_POLL_MILLISECONDS = 3000;
 
 /**
  * The course-from-recording tool: turns a teaching recording into this course's outline.
@@ -44,9 +46,13 @@ const CourseFromRecordingPage = () => {
     queryKey: jobKey,
     queryFn: () => getLatestJob(courseId),
     // Ask Studio again every few seconds while the service is working, and stop once it no longer is.
-    refetchInterval: (query) => (
-      query.state.data?.job && RUNNING_STATUSES.includes(query.state.data.job.status) ? POLL_MILLISECONDS : false
-    ),
+    refetchInterval: (query) => {
+      const polled = query.state.data?.job;
+      if (!polled) { return false; }
+      if (RUNNING_STATUSES.includes(polled.status)) { return POLL_MILLISECONDS; }
+      return polled.status === 'course_draft_ready' && polled.lessonRewrite?.state === 'writing'
+        ? COMBINE_POLL_MILLISECONDS : false;
+    },
   });
   // The start over confirmation is open, with this recording choice selected first.
   const [confirmStartOver, setConfirmStartOver] = useState<RecordingChoice | null>(null);
@@ -143,9 +149,10 @@ const CourseFromRecordingPage = () => {
         job={job}
         onLinksExpired={() => latestJob.refetch()}
         onBuilt={showJob}
+        onRewriteAsked={showJob}
         // Only into the same job: by the time the screen closes, the page may hold a newer one.
-        onDraftChange={(courseDraft) => updateLatest((latest) => (
-          latest?.job?.id === job.id ? { ...latest, job: { ...latest.job, courseDraft } } : latest
+        onDraftChange={(courseDraft, draftRevision) => updateLatest((latest) => (
+          latest?.job?.id === job.id ? { ...latest, job: { ...latest.job, courseDraft, draftRevision } } : latest
         ))}
       />
     );

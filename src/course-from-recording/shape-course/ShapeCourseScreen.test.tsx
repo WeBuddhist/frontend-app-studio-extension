@@ -13,6 +13,9 @@ jest.mock('../data/api', () => ({
   ...jest.requireActual('../data/api'),
   saveCourseDraft: jest.fn(),
   buildCourse: jest.fn(),
+  combineLessons: jest.fn(),
+  splitLesson: jest.fn(),
+  markRewriteSeen: jest.fn(),
 }));
 
 const mockedApi = api as jest.Mocked<typeof api>;
@@ -49,11 +52,18 @@ const job = { id: 'job-1', status: 'course_draft_ready', courseDraft: draft() } 
 
 const onDraftChange = jest.fn();
 const onLinksExpired = jest.fn();
+const onRewriteAsked = jest.fn();
 
 const screenFor = (value: api.Job, onBuilt: jest.Mock, client: QueryClient) => (
   <IntlProvider locale="en">
     <QueryClientProvider client={client}>
-      <ShapeCourseScreen job={value} onLinksExpired={onLinksExpired} onBuilt={onBuilt} onDraftChange={onDraftChange} />
+      <ShapeCourseScreen
+        job={value}
+        onLinksExpired={onLinksExpired}
+        onBuilt={onBuilt}
+        onRewriteAsked={onRewriteAsked}
+        onDraftChange={onDraftChange}
+      />
     </QueryClientProvider>
   </IntlProvider>
 );
@@ -74,7 +84,10 @@ const lastSaved = () => mockedApi.saveCourseDraft.mock.calls[mockedApi.saveCours
 
 beforeEach(() => {
   jest.resetAllMocks();
-  mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => saved);
+  mockedApi.markRewriteSeen.mockResolvedValue(undefined);
+  mockedApi.saveCourseDraft.mockImplementation(async (_id, saved, revision = 0) => (
+    { courseDraft: saved, draftRevision: revision + 1 }
+  ));
 });
 
 it('shows the sections and subsections, with their length; the content only once one is opened', () => {
@@ -170,7 +183,10 @@ it('making the course needs the teacher’s review and a lesson', async () => {
 it('saves the last changes, then makes the course', async () => {
   const user = userEvent.setup();
   const order: string[] = [];
-  mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => { order.push('save'); return saved; });
+  mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => {
+    order.push('save');
+    return { courseDraft: saved, draftRevision: 1 };
+  });
   mockedApi.buildCourse.mockImplementation(async () => {
     order.push('build');
     return { ...job, status: 'queued', courseApproved: true } as api.Job;
@@ -282,7 +298,7 @@ describe('a course that already has sections', () => {
 
     expect(screen.getByText('Section 3')).not.toBeNull();
     expect(screen.getByText('Section 4')).not.toBeNull();
-    expect(screen.getByText('Added after the 2 sections already in this course.')).not.toBeNull();
+    expect(screen.getByText(/It’s added after the 2 sections already in this course\.$/)).not.toBeNull();
   });
 
   it('gives no number to a section with no lesson kept', async () => {
@@ -303,10 +319,10 @@ describe('making the recording one section', () => {
 
   const oneSection = () => screen.getByRole('switch', { name: text(messages.oneSection) });
 
-  it('says how many sections SherabAI made, and merges them into one titled with the course title', async () => {
+  it('says how many sections the recording is in, and merges them into one titled with the course title', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     renderScreen();
-    expect(screen.getByText('SherabAI split this recording into 2 sections by theme.')).not.toBeNull();
+    expect(screen.getByText('This recording is in 2 sections.')).not.toBeNull();
 
     await user.click(oneSection());
 
@@ -487,6 +503,9 @@ describe('reordering by dragging', () => {
     const row = await openFirst(user);
     expect(within(row).getByRole('button', { name: 'Drag question 1 to reorder' })).not.toBeNull();
 
+    // The row that moves is the same element in its new place (not the first row given the second one's text), so
+    // it isn't animated back to where it came from.
+    const movedRow = within(row).getByRole('textbox', { name: 'Key point 1' }).closest('.recording-shape__item');
     within(row).getByRole('button', { name: 'Drag Key point 1 to reorder' }).focus();
     await user.keyboard('[Space]');
     // Picked up, and (straight after) over its own place.
@@ -498,6 +517,9 @@ describe('reordering by dragging', () => {
 
     await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalled(), { timeout: 2000 });
     expect(lastSaved().sections[0].lessons[0].keyPoints).toEqual(['གནད་གཉིས་པ།', 'གནད་དང་པོ།']);
+    const second = within(row).getByRole('textbox', { name: 'Key point 2' });
+    expect(second.closest('.recording-shape__item')).toBe(movedRow);
+    expect(second).toHaveProperty('value', 'གནད་དང་པོ།');
   });
 
   it('puts the row back when the move is cancelled', async () => {
@@ -593,7 +615,206 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
     const user = userEvent.setup();
     renderScreen();
     await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
-    expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: /^More for/ })).toBeNull();
+    await user.click(within(lessonRow('སྐྱབས་འགྲོ།')).getByRole('button', { name: /^More for/ }));
+    expect(screen.queryByRole('button', { name: text(messages.reset) })).toBeNull();
+  });
+});
+
+describe('regrouping the subsections into sections', () => {
+  const sectionShape = (saved: api.CourseDraft) => saved.sections.map(
+    (section) => `${section.title}:${section.lessons.map((one) => one.id).join(',')}`,
+  );
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    await user.click(within(lessonRow(title)).getByRole('button', { name: `More for “${title}”` }));
+  };
+
+  it('starts a new section at a subsection, its title box ready to type in', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await openMenu(user, 'སེམས་བསྐྱེད།');
+    await user.click(screen.getByRole('button', { name: text(messages.startSection) }));
+
+    expect(screen.getByText(text(messages.regroupedStart))).not.toBeNull();
+    const title = document.activeElement as HTMLInputElement;
+    expect(title.value).toBe('');
+    // Saved once the new section has a title (Studio refuses one without).
+    expect(screen.getByText(text(messages.problemSectionTitle))).not.toBeNull();
+    // Also said at the empty box itself.
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(title.getAttribute('aria-describedby') ?? '')?.textContent)
+      .toBe(text(messages.sectionTitleMissing));
+    await user.type(title, 'ལེའུ་གསར་པ།');
+    expect(screen.queryByText(text(messages.sectionTitleMissing))).toBeNull();
+    await waitFor(() => expect(sectionShape(lastSaved())).toEqual([
+      'ལེའུ་དང་པོ།:s1-l1', 'ལེའུ་གསར་པ།:s1-l2', 'ལེའུ་གཉིས་པ།:s2-l1',
+    ]), { timeout: 2000 });
+  });
+
+  it('moves a subsection to the next or previous section, only across the line between them', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    // The first subsection of the first section can't move anywhere.
+    await openMenu(user, 'སྐྱབས་འགྲོ།');
+    for (const move of [messages.startSection, messages.moveToPrevious, messages.moveToNext]) {
+      expect(screen.queryByRole('button', { name: text(move) })).toBeNull();
+    }
+    await user.keyboard('[Escape]');
+    await openMenu(user, 'སེམས་བསྐྱེད།');
+    expect(screen.queryByRole('button', { name: text(messages.moveToPrevious) })).toBeNull();
+    await user.click(screen.getByRole('button', { name: text(messages.moveToNext) }));
+    await waitFor(() => expect(sectionShape(lastSaved())).toEqual([
+      'ལེའུ་དང་པོ།:s1-l1', 'ལེའུ་གཉིས་པ།:s1-l2,s2-l1',
+    ]), { timeout: 2000 });
+
+    await openMenu(user, 'སེམས་བསྐྱེད།');
+    await user.click(screen.getByRole('button', { name: text(messages.moveToPrevious) }));
+    await waitFor(() => expect(sectionShape(lastSaved())).toEqual([
+      'ལེའུ་དང་པོ།:s1-l1,s1-l2', 'ལེའུ་གཉིས་པ།:s2-l1',
+    ]), { timeout: 2000 });
+  });
+
+  it('merges a section into the one above, and Undo puts it back', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    expect(screen.queryByRole('button', { name: 'More for section 1' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'More for section 2' }));
+    await user.click(screen.getByRole('button', { name: text(messages.mergeUp) }));
+    expect(screen.queryByDisplayValue('ལེའུ་གཉིས་པ།')).toBeNull();
+    expect(screen.getByText(text(messages.regroupedMerge))).not.toBeNull();
+
+    await user.click(screen.getByRole('button', { name: text(messages.undo) }));
+    expect(screen.getByDisplayValue('ལེའུ་གཉིས་པ།')).not.toBeNull();
+    await waitFor(() => expect(sectionShape(lastSaved())).toEqual([
+      'ལེའུ་དང་པོ།:s1-l1,s1-l2', 'ལེའུ་གཉིས་པ།:s2-l1',
+    ]), { timeout: 2000 });
+  });
+
+  it('isn’t offered while the recording is made one section', async () => {
+    const user = userEvent.setup();
+    renderScreen({ courseDraft: { ...draft(), singleSection: true } });
+    expect(screen.queryByRole('button', { name: /^More for section/ })).toBeNull();
+    // Only combining with the next subsection is left in the menu.
+    await openMenu(user, 'སྐྱབས་འགྲོ།');
+    expect(screen.queryByRole('button', { name: text(messages.startSection) })).toBeNull();
+    expect(screen.getByRole('button', { name: text(messages.combineNext) })).not.toBeNull();
+  });
+});
+
+describe('combining two subsections with SherabAI', () => {
+  const COMBINED: api.DraftLesson = {
+    ...lesson('c0-1', 'སྐྱབས་འགྲོ་དང་སེམས་བསྐྱེད།', 20.6), summary: 'བསྡུས་དོན་གསར་པ།',
+  };
+  const asked = (state: api.LessonRewrite['state'], more: Partial<api.LessonRewrite> = {}) => ({
+    lessonRewrite: {
+      id: 'request-1',
+      kind: 'combine',
+      lessons: ['s1-l1', 's1-l2'],
+      originals: draft().sections[0].lessons,
+      state,
+      error: '',
+      result: state === 'done' ? [COMBINED] : null,
+      ...more,
+    } as api.LessonRewrite,
+  });
+  const askToCombine = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(within(lessonRow('སྐྱབས་འགྲོ།')).getByRole('button', { name: /^More for/ }));
+    await user.click(screen.getByRole('button', { name: text(messages.combineNext) }));
+  };
+
+  it('asks first, then sends the two with the draft, and locks them while SherabAI writes', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen();
+    mockedApi.combineLessons.mockResolvedValue({ ...job, ...asked('writing') });
+
+    // A change made just before goes with the request.
+    await user.type(screen.getByRole('textbox', { name: 'Title of subsection 3' }), 'ཆེན་པོ།');
+    await askToCombine(user);
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    expect(within(row).getByText(/will write “སྐྱབས་འགྲོ།” and “སེམས་བསྐྱེད།” as one new subsection/)).not.toBeNull();
+    await user.click(within(row).getByRole('button', { name: text(messages.combineYes) }));
+
+    await waitFor(() => expect(onRewriteAsked).toHaveBeenCalled());
+    const [jobId, pair, sent] = mockedApi.combineLessons.mock.calls[0];
+    expect([jobId, pair]).toEqual(['job-1', ['s1-l1', 's1-l2']]);
+    expect(sent.sections[1].lessons[0].title).toBe('བསྔོ་བ།ཆེན་པོ།');
+
+    // The page hands the screen the job with the request.
+    shown.update(asked('writing'));
+    expect(within(row).getByRole('status').textContent).toContain(text(messages.combining));
+    expect(within(row).getByRole('textbox')).toHaveProperty('disabled', true);
+    expect(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('checkbox')).toHaveProperty('disabled', true);
+    expect(within(row).queryByRole('button', { name: /^More for/ })).toBeNull();
+    // The rest can still change, but nothing else is combined, and the course waits for it.
+    await user.click(within(lessonRow('བསྔོ་བ།ཆེན་པོ།')).getByRole('button', { name: /^More for/ }));
+    expect(screen.queryByRole('button', { name: text(messages.combineNext) })).toBeNull(); // last of its section
+    await user.keyboard('[Escape]');
+    await user.click(screen.getByRole('checkbox', { name: /teacher or their office has reviewed/ }));
+    await user.click(screen.getByRole('button', { name: text(messages.create) }));
+    expect(screen.getByText(text(messages.waitForRewrite))).not.toBeNull();
+    expect(mockedApi.buildCourse).not.toHaveBeenCalled();
+  });
+
+  it('puts the combined subsection in place of the two, saved at once, and Undo brings them back', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen(asked('writing'));
+
+    shown.update(asked('done'));
+
+    expect(screen.getByDisplayValue('སྐྱབས་འགྲོ་དང་སེམས་བསྐྱེད།')).not.toBeNull();
+    expect(screen.queryByDisplayValue('སེམས་བསྐྱེད།')).toBeNull();
+    expect(screen.getByText(text(messages.regroupedCombine))).not.toBeNull();
+    await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalledTimes(1));
+    expect(lastSaved().sections[0].lessons.map((one) => one.id)).toEqual(['c0-1']);
+
+    await user.click(screen.getByRole('button', { name: text(messages.undo) }));
+    expect(screen.getByDisplayValue('སེམས་བསྐྱེད།')).not.toBeNull();
+    await waitFor(() => expect(lastSaved().sections[0].lessons.map((one) => one.id)).toEqual(['s1-l1', 's1-l2']), {
+      timeout: 2000,
+    });
+    // Once only: the same answer again changes nothing.
+    shown.update({ ...asked('done'), courseSections: [] });
+    expect(screen.getByDisplayValue('སེམས་བསྐྱེད།')).not.toBeNull();
+  });
+
+  it('says why when SherabAI couldn’t, with a way to try again', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen(asked('writing'));
+    mockedApi.combineLessons.mockResolvedValue({ ...job, ...asked('writing', { id: 'request-2' }) });
+
+    shown.update(asked('failed', { error: 'The AI model is busy.' }));
+
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    expect(within(row).getByRole('alert').textContent).toContain('The AI model is busy.');
+    expect(within(row).getByRole('textbox')).toHaveProperty('disabled', false);
+    await user.click(within(row).getByRole('button', { name: text(messages.rewriteTryAgain) }));
+    await waitFor(() => expect(mockedApi.combineLessons).toHaveBeenCalledTimes(1));
+    expect(within(row).queryByRole('alert')).toBeNull();
+  });
+
+  it('doesn’t show an old failure when the screen opens', () => {
+    renderScreen(asked('failed', { error: 'The AI model is busy.' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says why it can’t be asked: a subsection switched off, or Studio refusing', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    mockedApi.combineLessons.mockRejectedValue({ response: { data: { error: 'Reload the page.' } } });
+
+    await user.click(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('checkbox'));
+    await askToCombine(user);
+    expect(screen.getByRole('button', { name: text(messages.combineNext) })).toHaveProperty('disabled', true);
+    expect(screen.getByText(text(messages.combineKeptOnly))).not.toBeNull();
+    await user.keyboard('[Escape]');
+
+    await user.click(within(lessonRow('སེམས་བསྐྱེད།')).getByRole('checkbox'));
+    await askToCombine(user);
+    await user.click(screen.getByRole('button', { name: text(messages.combineYes) }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Reload the page.');
+    expect(onRewriteAsked).not.toHaveBeenCalled();
   });
 });
 
@@ -836,5 +1057,200 @@ describe('a lesson’s transcript', () => {
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
     expect(within(row).getByText(text(messages.transcriptError))).not.toBeNull();
+  });
+});
+
+describe('splitting a subsection with SherabAI', () => {
+  const TRANSCRIPT_URL = 'https://s3.example/transcript.json';
+  // s1-l1 is lines 0-3: the teacher, the translator, then the teacher twice.
+  const LINES: api.TranscriptLine[] = [
+    {
+      start: 0, end: 10, speaker: 'teacher', text: 'ཀ་ཁ།', warnings: [],
+    },
+    {
+      start: 10, end: 20, speaker: 'translator', text: null, warnings: [],
+    },
+    {
+      start: 20, end: 30, speaker: 'teacher', text: 'ག་ང།', warnings: [],
+    },
+    {
+      start: 30, end: 40, speaker: 'teacher', text: 'ཅ་ཆ།', warnings: [],
+    },
+  ];
+  const splittable = (): Partial<api.Job> => {
+    const value = draft();
+    value.sections[0].lessons[0] = {
+      ...value.sections[0].lessons[0], firstLine: 0, lastLine: 3, start: 0, end: 40,
+    };
+    return { courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL } as api.Job['downloads'] };
+  };
+  const HALVES: api.DraftLesson[] = [
+    { ...lesson('p0-1', 'སྐྱབས་འགྲོའི་ངོ་བོ།', 0.3), lastLine: 1 },
+    { ...lesson('p2-3', 'སྐྱབས་ཡུལ།', 0.3), firstLine: 2, lastLine: 3 },
+  ];
+  const asked = (state: api.LessonRewrite['state'], more: Partial<api.LessonRewrite> = {}) => ({
+    lessonRewrite: {
+      id: 'request-1',
+      kind: 'split',
+      lessons: ['s1-l1'],
+      originals: [draft().sections[0].lessons[0]],
+      line: 2,
+      state,
+      error: '',
+      result: state === 'done' ? HALVES : null,
+      ...more,
+    } as api.LessonRewrite,
+  });
+  const openSplit = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(within(lessonRow('སྐྱབས་འགྲོ།')).getByRole('button', { name: /^More for/ }));
+    await user.click(screen.getByRole('button', { name: text(messages.splitLesson) }));
+    return screen.getByRole('group', { name: /^Where should subsection \d+ start\?$/ });
+  };
+
+  beforeEach(() => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => LINES }) as jest.Mock;
+  });
+
+  it('picks the line the second part starts with, then asks SherabAI', async () => {
+    const user = userEvent.setup();
+    renderScreen(splittable());
+    mockedApi.splitLesson.mockResolvedValue({ ...job, ...asked('writing') });
+
+    const picker = await openSplit(user);
+    expect(await within(picker).findByText('ཀ་ཁ།')).not.toBeNull();
+    // The teacher's lines only; the first can't start the second part.
+    expect(within(picker).getAllByRole('button', { name: /^Start the second part here/ }).map((one) => one.getAttribute('aria-label')))
+      .toEqual(['Start the second part here: 0:20', 'Start the second part here: 0:30']);
+    expect(within(picker).getByRole('button', { name: text(messages.splitYes) })).toHaveProperty('disabled', true);
+
+    await user.click(within(picker).getByRole('button', { name: 'Start the second part here: 0:20' }));
+    // Named as they will be: it is the first subsection of its section, so the second part becomes Subsection 2.
+    expect(picker.getAttribute('aria-labelledby')).not.toBeNull();
+    expect(within(picker).getByText('Where should subsection 2 start?')).not.toBeNull();
+    expect(within(picker).getByText('Subsection 2 starts here')).not.toBeNull();
+    expect(within(picker).getByText('Subsection 1')).not.toBeNull();
+    expect(within(picker).getByText(text(messages.splitConfirm))).not.toBeNull();
+    await user.click(within(picker).getByRole('button', { name: text(messages.splitYes) }));
+
+    await waitFor(() => expect(onRewriteAsked).toHaveBeenCalled());
+    const [jobId, lessonId, line] = mockedApi.splitLesson.mock.calls[0];
+    expect([jobId, lessonId, line]).toEqual(['job-1', 's1-l1', 2]);
+    expect(screen.queryByRole('group', { name: /^Where should subsection/ })).toBeNull();
+  });
+
+  it('says when there is nothing to split', async () => {
+    const user = userEvent.setup();
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => LINES.slice(0, 2) }) as jest.Mock;
+    const value = splittable();
+    (value.courseDraft as api.CourseDraft).sections[0].lessons[0].lastLine = 1;
+    renderScreen(value);
+    await user.click(within(lessonRow('སྐྱབས་འགྲོ།')).getByRole('button', { name: /^More for/ }));
+    await user.click(screen.getByRole('button', { name: text(messages.splitLesson) }));
+
+    // Just the reason, with a way to close it: no lines to choose, no Split button.
+    expect(await screen.findByText(text(messages.splitTooShort))).not.toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.splitYes) })).toBeNull();
+    await user.click(screen.getByRole('button', { name: text(messages.resetCancel) }));
+    expect(screen.queryByText(text(messages.splitTooShort))).toBeNull();
+  });
+
+  it('locks the subsection while SherabAI writes, then puts the two halves in its place, with Undo', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen({ ...splittable(), ...asked('writing') });
+    expect(within(lessonRow('སྐྱབས་འགྲོ།')).getByRole('status').textContent).toContain(text(messages.splitting));
+
+    shown.update({ ...splittable(), ...asked('done') });
+
+    expect(screen.getByDisplayValue('སྐྱབས་འགྲོའི་ངོ་བོ།')).not.toBeNull();
+    expect(screen.getByDisplayValue('སྐྱབས་ཡུལ།')).not.toBeNull();
+    expect(screen.getByText(text(messages.regroupedSplit))).not.toBeNull();
+    await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalledTimes(1));
+    expect(lastSaved().sections[0].lessons.map((one) => one.id)).toEqual(['p0-1', 'p2-3', 's1-l2']);
+
+    await user.click(screen.getByRole('button', { name: text(messages.undo) }));
+    expect(screen.getByDisplayValue('སྐྱབས་འགྲོ།')).not.toBeNull();
+  });
+
+  it('offers to try the same split again when SherabAI couldn’t', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen({ ...splittable(), ...asked('writing') });
+    mockedApi.splitLesson.mockResolvedValue({ ...job, ...asked('writing', { id: 'request-2' }) });
+
+    shown.update({ ...splittable(), ...asked('failed', { error: 'The AI model is busy.' }) });
+
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    expect(within(row).getByRole('alert').textContent).toContain('The AI model is busy.');
+    await user.click(within(row).getByRole('button', { name: text(messages.rewriteTryAgain) }));
+    await waitFor(() => expect(mockedApi.splitLesson).toHaveBeenCalledTimes(1));
+    expect(mockedApi.splitLesson.mock.calls[0].slice(1, 3)).toEqual(['s1-l1', 2]);
+  });
+});
+
+describe('keeping the editing features out of each other’s way', () => {
+  const COMBINED: api.DraftLesson = lesson('c0-1', 'སྐྱབས་འགྲོ་དང་སེམས་བསྐྱེད།', 20.6);
+  const combined = (state: api.LessonRewrite['state']) => ({
+    lessonRewrite: {
+      id: 'request-1',
+      kind: 'combine',
+      lessons: ['s1-l1', 's1-l2'],
+      originals: draft().sections[0].lessons,
+      state,
+      error: '',
+      result: state === 'done' ? [COMBINED] : null,
+    } as api.LessonRewrite,
+  });
+  const many = (count: number) => Array.from({ length: count }, (_, n) => lesson(`m${n}`, `ཚན་${n}`, 1));
+
+  it('Undo takes back only the combining, keeping what was changed since', async () => {
+    const user = userEvent.setup();
+    const shown = renderScreen(combined('writing'));
+    shown.update(combined('done'));
+    // Studio is told the page has them, so opened again it doesn't put them in a second time.
+    await waitFor(() => expect(mockedApi.markRewriteSeen).toHaveBeenCalledWith('job-1', 'request-1'));
+
+    await user.type(screen.getByRole('textbox', { name: 'Title of subsection 2' }), 'ཆེན་པོ།'); // བསྔོ་བ།, section 2
+    await user.click(screen.getByRole('button', { name: text(messages.undo) }));
+
+    expect(screen.getByDisplayValue('སེམས་བསྐྱེད།')).not.toBeNull();
+    expect(screen.queryByDisplayValue('སྐྱབས་འགྲོ་དང་སེམས་བསྐྱེད།')).toBeNull();
+    expect(screen.getByDisplayValue('བསྔོ་བ།ཆེན་པོ།')).not.toBeNull(); // kept
+  });
+
+  it('sends which save it follows, and says so when another copy saved since', async () => {
+    const user = userEvent.setup();
+    renderScreen({ draftRevision: 4 });
+    const title = screen.getByRole('textbox', { name: 'Title of subsection 3' });
+
+    await user.type(title, 'ཀ');
+    await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(mockedApi.saveCourseDraft.mock.calls[0][2]).toBe(4);
+    await user.type(title, 'ཁ');
+    await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(mockedApi.saveCourseDraft.mock.calls[1][2]).toBe(5);
+
+    mockedApi.saveCourseDraft.mockRejectedValue({
+      response: { status: 409, data: { error: 'This course was changed in another tab.', stale: true } },
+    });
+    await user.type(title, 'ག');
+    expect(await screen.findByText('This course was changed in another tab.')).not.toBeNull();
+    await new Promise((resolve) => { setTimeout(resolve, 1500); });
+    expect(mockedApi.saveCourseDraft).toHaveBeenCalledTimes(3); // not tried again by itself
+  });
+
+  it('can’t split a subsection of a full section, and won’t save a section over the limit', async () => {
+    const user = userEvent.setup();
+    const value = draft();
+    value.sections[1].lessons = [...value.sections[1].lessons, ...many(49)];
+    renderScreen({ courseDraft: value });
+
+    await user.click(within(lessonRow('བསྔོ་བ།')).getByRole('button', { name: /^More for/ }));
+    expect(screen.getByRole('button', { name: text(messages.splitLesson) })).toHaveProperty('disabled', true);
+    expect(screen.getByText('A section can hold at most 50 subsections')).not.toBeNull();
+    await user.keyboard('[Escape]');
+
+    // Moving one more in from the section above isn't offered either; one too many from elsewhere is said.
+    value.sections[1].lessons.push(lesson('m99', 'ཚན་ལྷག', 1));
+    renderScreen({ courseDraft: value });
+    expect(screen.getAllByText(text(messages.problemSectionTooBig)).length).toBeGreaterThan(0);
   });
 });

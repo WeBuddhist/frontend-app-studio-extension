@@ -359,7 +359,9 @@ describe('the course', () => {
 
   it('keeps the author’s changes when they look at Start over and come back', async () => {
     const user = userEvent.setup();
-    mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => saved);
+    mockedApi.saveCourseDraft.mockImplementation(async (_id, saved, revision = 0) => (
+      { courseDraft: saved, draftRevision: revision + 1 }
+    ));
     mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({ status: 'course_draft_ready', courseDraft })));
     renderAt(`/course-from-recording/${COURSE_ID}`);
 

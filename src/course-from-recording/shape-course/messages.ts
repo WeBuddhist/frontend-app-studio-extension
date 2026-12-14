@@ -11,11 +11,6 @@ const messages = defineMessages({
     defaultMessage: 'Check what SherabAI wrote for each subsection, fix anything that isn’t right, and switch off any you don’t want.',
     description: 'Under the Shape your course title: what to do on the screen.',
   },
-  unitsNote: {
-    id: 'studio-extension.courseFromRecording.shape.unitsNote',
-    defaultMessage: 'Each subsection becomes four units: Listen, Key points, Check and Reflect.',
-    description: 'Under the Shape your course intro: how each subsection is made in the course.',
-  },
   sectionLabel: {
     id: 'studio-extension.courseFromRecording.shape.sectionLabel',
     defaultMessage: 'Section {number}',
@@ -43,13 +38,223 @@ const messages = defineMessages({
   },
   addedAfter: {
     id: 'studio-extension.courseFromRecording.shape.addedAfter',
-    defaultMessage: 'Added after the {count, plural, one {# section} other {# sections}} already in this course.',
+    defaultMessage: 'It’s added after the {count, plural, one {# section} other {# sections}} already in this course.',
     description: 'Shown when the recording is added to a course that already has sections.',
   },
   splitInto: {
     id: 'studio-extension.courseFromRecording.shape.splitInto',
-    defaultMessage: 'SherabAI split this recording into {count} sections by theme.',
-    description: 'Above the sections: how many sections the AI suggested for the recording.',
+    defaultMessage: 'This recording is in {count} sections.',
+    description: 'Above the sections: how many sections the recording is in now (as suggested, or as the author regrouped them).',
+  },
+  startSection: {
+    id: 'studio-extension.courseFromRecording.shape.startSection',
+    defaultMessage: 'Start a new section here',
+    description: 'In a subsection’s ⋯ menu: split its section at this subsection.',
+  },
+  startSectionDescription: {
+    id: 'studio-extension.courseFromRecording.shape.startSectionDescription',
+    defaultMessage: 'This subsection and the ones after it become a new section',
+    description: 'Under "Start a new section here": what it does.',
+  },
+  moveToPrevious: {
+    id: 'studio-extension.courseFromRecording.shape.moveToPrevious',
+    defaultMessage: 'Move to the previous section',
+    description: 'In the ⋯ menu of a section’s first subsection: move it to the end of the section above.',
+  },
+  moveToPreviousDescription: {
+    id: 'studio-extension.courseFromRecording.shape.moveToPreviousDescription',
+    defaultMessage: 'It joins the end of the section above',
+    description: 'Under "Move to the previous section": what it does.',
+  },
+  moveToNext: {
+    id: 'studio-extension.courseFromRecording.shape.moveToNext',
+    defaultMessage: 'Move to the next section',
+    description: 'In the ⋯ menu of a section’s last subsection: move it to the start of the section below.',
+  },
+  moveToNextDescription: {
+    id: 'studio-extension.courseFromRecording.shape.moveToNextDescription',
+    defaultMessage: 'It joins the start of the section below',
+    description: 'Under "Move to the next section": what it does.',
+  },
+  mergeUp: {
+    id: 'studio-extension.courseFromRecording.shape.mergeUp',
+    defaultMessage: 'Merge with the section above',
+    description: 'In a section’s ⋯ menu: its subsections join the section above.',
+  },
+  mergeUpDescription: {
+    id: 'studio-extension.courseFromRecording.shape.mergeUpDescription',
+    defaultMessage: 'Its subsections join the section above, and its title is dropped',
+    description: 'Under "Merge with the section above": what it does.',
+  },
+  sectionFull: {
+    id: 'studio-extension.courseFromRecording.shape.sectionFull',
+    defaultMessage: 'A section can hold at most {max} subsections',
+    description: 'Under a greyed-out regrouping action: why it can’t be done.',
+  },
+  tooManySections: {
+    id: 'studio-extension.courseFromRecording.shape.tooManySections',
+    defaultMessage: 'A course from one recording can have at most {max} sections',
+    description: 'Under a greyed-out "Start a new section here": why it can’t be done.',
+  },
+  sectionMore: {
+    id: 'studio-extension.courseFromRecording.shape.sectionMore',
+    defaultMessage: 'More for section {number}',
+    description: 'Accessible name of a section’s ⋯ button, which opens its menu (Merge with the section above).',
+  },
+  regroupedStart: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedStart',
+    defaultMessage: 'New section started. Give it a title.',
+    description: 'Short notice after "Start a new section here", with an Undo button.',
+  },
+  regroupedMove: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedMove',
+    defaultMessage: 'Subsection moved to another section.',
+    description: 'Short notice after a subsection is moved to the previous or next section, with an Undo button.',
+  },
+  regroupedMerge: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedMerge',
+    defaultMessage: 'Sections merged.',
+    description: 'Short notice after two sections are merged, with an Undo button.',
+  },
+  combineNext: {
+    id: 'studio-extension.courseFromRecording.shape.combineNext',
+    defaultMessage: 'Combine with the next subsection',
+    description: 'Menu item: SherabAI writes this subsection and the next one again as one.',
+  },
+  combineNextDescription: {
+    id: 'studio-extension.courseFromRecording.shape.combineNextDescription',
+    defaultMessage: 'SherabAI writes the two again as one subsection',
+    description: 'Under "Combine with the next subsection" in the menu.',
+  },
+  combineKeptOnly: {
+    id: 'studio-extension.courseFromRecording.shape.combineKeptOnly',
+    defaultMessage: 'Switch both subsections on to combine them.',
+    description: 'Why "Combine with the next subsection" can’t be chosen: one of the two is switched off.',
+  },
+  rewriteBusy: {
+    id: 'studio-extension.courseFromRecording.shape.rewriteBusy',
+    defaultMessage: 'SherabAI is writing some subsections again. Wait for it to finish.',
+    description: 'Why a menu item can’t be chosen while SherabAI combines or splits subsections.',
+  },
+  combineConfirm: {
+    id: 'studio-extension.courseFromRecording.shape.combineConfirm',
+    defaultMessage: 'SherabAI will write “{first}” and “{second}” as one new subsection. Changes you made to these two will be replaced.',
+    description: 'Asked before SherabAI combines two subsections.',
+  },
+  combineYes: {
+    id: 'studio-extension.courseFromRecording.shape.combineYes',
+    defaultMessage: 'Combine',
+    description: 'Button: SherabAI combines the two subsections.',
+  },
+  combining: {
+    id: 'studio-extension.courseFromRecording.shape.combining',
+    defaultMessage: 'SherabAI is writing these two subsections as one. You can keep working on the rest.',
+    description: 'Shown on two subsections while SherabAI combines them.',
+  },
+  rewriteError: {
+    id: 'studio-extension.courseFromRecording.shape.rewriteError',
+    defaultMessage: 'SherabAI couldn’t write these subsections. Try again.',
+    description: 'Shown when combining or splitting subsections failed.',
+  },
+  rewriteTryAgain: {
+    id: 'studio-extension.courseFromRecording.shape.rewriteTryAgain',
+    defaultMessage: 'Try again',
+    description: 'Button: ask SherabAI to combine or split the subsections again.',
+  },
+  rewriteDismiss: {
+    id: 'studio-extension.courseFromRecording.shape.rewriteDismiss',
+    defaultMessage: 'Dismiss',
+    description: 'Button (an ×): hides the message that combining or splitting failed.',
+  },
+  regroupedCombine: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedCombine',
+    defaultMessage: 'SherabAI combined the two subsections.',
+    description: 'Notice once two subsections are combined into one, with Undo.',
+  },
+  splitLesson: {
+    id: 'studio-extension.courseFromRecording.shape.splitLesson',
+    defaultMessage: 'Split this subsection',
+    description: 'Menu item: SherabAI writes this subsection again as two.',
+  },
+  splitLessonDescription: {
+    id: 'studio-extension.courseFromRecording.shape.splitLessonDescription',
+    defaultMessage: 'SherabAI writes it again as two subsections',
+    description: 'Under "Split this subsection" in the menu.',
+  },
+  splitKeptOnly: {
+    id: 'studio-extension.courseFromRecording.shape.splitKeptOnly',
+    defaultMessage: 'Switch the subsection on to split it.',
+    description: 'Why "Split this subsection" can’t be chosen: it is switched off.',
+  },
+  splitPick: {
+    id: 'studio-extension.courseFromRecording.shape.splitPick',
+    defaultMessage: 'Where should subsection {number} start?',
+    description: 'Heading over the subsection’s lines, when splitting it: the new subsection the second part becomes.',
+  },
+  splitHelp: {
+    id: 'studio-extension.courseFromRecording.shape.splitHelp',
+    defaultMessage: 'Choose its first line. The lines above it stay in subsection {current}.',
+    description: 'Under the heading, when splitting a subsection.',
+  },
+  splitHere: {
+    id: 'studio-extension.courseFromRecording.shape.splitHere',
+    defaultMessage: 'Start here',
+    description: 'Shown on a line that is pointed at, when splitting a subsection.',
+  },
+  splitLine: {
+    id: 'studio-extension.courseFromRecording.shape.splitLine',
+    defaultMessage: 'Start the second part here: {time}',
+    description: 'For screen readers, on each line that can start the second part.',
+  },
+  splitStartsHere: {
+    id: 'studio-extension.courseFromRecording.shape.splitStartsHere',
+    defaultMessage: 'Subsection {number} starts here',
+    description: 'Beside the line chosen to start the second part: the subsection it becomes in its section.',
+  },
+  splitFirstPart: {
+    id: 'studio-extension.courseFromRecording.shape.splitFirstPart',
+    defaultMessage: 'Subsection {number}',
+    description: 'Beside the first line once the second part’s line is chosen: the subsection the first part stays.',
+  },
+  splitTooShort: {
+    id: 'studio-extension.courseFromRecording.shape.splitTooShort',
+    defaultMessage: 'This subsection can’t be split: the teacher says only one line in it.',
+    description: 'When a subsection has only one line the teacher says.',
+  },
+  splitLoading: {
+    id: 'studio-extension.courseFromRecording.shape.splitLoading',
+    defaultMessage: 'Loading the transcript…',
+    description: 'While the transcript loads, to split a subsection.',
+  },
+  splitConfirm: {
+    id: 'studio-extension.courseFromRecording.shape.splitConfirm',
+    defaultMessage: 'SherabAI will write both subsections again from their own lines. Changes you made to this one will be replaced.',
+    description: 'Shown once the line is chosen, before SherabAI splits the subsection.',
+  },
+  splitYes: {
+    id: 'studio-extension.courseFromRecording.shape.splitYes',
+    defaultMessage: 'Split',
+    description: 'Button: SherabAI splits the subsection in two.',
+  },
+  splitting: {
+    id: 'studio-extension.courseFromRecording.shape.splitting',
+    defaultMessage: 'SherabAI is writing this subsection again as two. You can keep working on the rest.',
+    description: 'Shown on a subsection while SherabAI splits it.',
+  },
+  regroupedSplit: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedSplit',
+    defaultMessage: 'SherabAI split the subsection in two.',
+    description: 'Notice once a subsection is split in two, with Undo.',
+  },
+  waitForRewrite: {
+    id: 'studio-extension.courseFromRecording.shape.waitForRewrite',
+    defaultMessage: 'SherabAI is still writing some subsections. Create the course once it is done.',
+    description: 'Why the course can’t be created yet.',
+  },
+  undo: {
+    id: 'studio-extension.courseFromRecording.shape.undo',
+    defaultMessage: 'Undo',
+    description: 'Button in the notice after regrouping sections: puts them back as they were.',
   },
   oneSection: {
     id: 'studio-extension.courseFromRecording.shape.oneSection',
@@ -275,6 +480,16 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.shape.problemSectionTitle',
     defaultMessage: 'Every section needs a title.',
     description: 'Why changes can’t be saved yet.',
+  },
+  sectionTitleMissing: {
+    id: 'studio-extension.courseFromRecording.shape.sectionTitleMissing',
+    defaultMessage: 'Give this section a title.',
+    description: 'Shown under a section title box that is empty.',
+  },
+  problemSectionTooBig: {
+    id: 'studio-extension.courseFromRecording.shape.problemSectionTooBig',
+    defaultMessage: 'A section can hold at most 50 subsections. Start a new section at one of them.',
+    description: 'Why changes can’t be saved yet: a section has too many subsections.',
   },
   problemOneSectionTooBig: {
     id: 'studio-extension.courseFromRecording.shape.problemOneSectionTooBig',

@@ -98,6 +98,26 @@ export interface CourseContext {
   sections?: { title: string; lessons: { title: string; summary: string }[] }[];
 }
 
+/**
+ * The author's latest request for subsections to be written again by SherabAI: two neighbouring ones combined into
+ * one, or one split in two. "writing" while the service writes (the ones it replaces stay as they are meanwhile),
+ * "done" once written (``result``, for the page to put in their place), "applied" once that is in the saved draft,
+ * or "failed" (``error``).
+ */
+export interface LessonRewrite {
+  id: string;
+  kind: 'combine' | 'split';
+  /** The subsections it replaces, in order. */
+  lessons: string[];
+  /** Those subsections as they were when the author asked. */
+  originals: DraftLesson[];
+  /** For a split: the transcript line the second part starts with. */
+  line?: number | null;
+  state: 'writing' | 'done' | 'applied' | 'failed';
+  error: string;
+  result: DraftLesson[] | null;
+}
+
 export interface Job {
   id: string;
   courseId: string;
@@ -131,6 +151,10 @@ export interface Job {
   sectionNumbers?: (number | null)[] | null;
   /** What the course already had, so the new sections are numbered on from it. */
   courseContext?: CourseContext;
+  /** Subsections being written again (combined or split), or the last ones; null when none ever were. */
+  lessonRewrite?: LessonRewrite | null;
+  /** Which save of the draft this is; the page sends it with its next change, so an older copy can't overwrite. */
+  draftRevision?: number;
   created: string;
   modified: string;
 }
@@ -287,13 +311,63 @@ export async function suggestCourse(jobId: string): Promise<Job> {
   return camelCaseObject(data.job);
 }
 
-/** Save the author's changes to the suggested course (the whole draft). Returns it as saved. */
-export async function saveCourseDraft(jobId: string, draft: CourseDraft): Promise<CourseDraft> {
+/**
+ * Save the author's changes to the suggested course (the whole draft). ``revision``: the save the page's copy
+ * follows; Studio refuses (409, ``stale``) a copy older than its latest. Returns the draft as saved and its revision.
+ */
+export async function saveCourseDraft(
+  jobId: string,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<{ courseDraft: CourseDraft; draftRevision: number }> {
   const { data } = await getAuthenticatedHttpClient().put(
     `${getApiBaseUrl()}/jobs/${jobId}/course-draft/`,
-    snakeCaseObject(draft),
+    { ...snakeCaseObject(draft), revision },
   );
-  return camelCaseObject(data.course_draft);
+  return { courseDraft: camelCaseObject(data.course_draft), draftRevision: data.draft_revision };
+}
+
+/**
+ * Ask SherabAI to write two neighbouring subsections of a section (``lessons``, in order) as one. ``draft`` is the
+ * author's latest, saved with the request. Returns the job, whose ``lessonRewrite`` is "writing".
+ */
+export async function combineLessons(
+  jobId: string,
+  lessons: [string, string],
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/combine/`, {
+    lessons,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/**
+ * Ask SherabAI to write a subsection again as two, the second starting with transcript line ``line``. ``draft`` is
+ * the author's latest, saved with the request. Returns the job, whose ``lessonRewrite`` is "writing".
+ */
+export async function splitLesson(
+  jobId: string,
+  lesson: string,
+  line: number,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/split/`, {
+    lesson,
+    line,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/** The page has put the subsections SherabAI wrote (request ``requestId``) in its draft: they are the page's now. */
+export async function markRewriteSeen(jobId: string, requestId: string): Promise<void> {
+  await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/rewrite-seen/`, { id: requestId });
 }
 
 /** The teacher has reviewed the outline: cut the lesson audio and add the course to Studio as a draft. */
