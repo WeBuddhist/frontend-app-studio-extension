@@ -77,22 +77,24 @@ beforeEach(() => {
   mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => saved);
 });
 
-it('shows the sections and lessons, with their length and summary', () => {
+it('shows the sections and subsections, with their length; the content only once one is opened', () => {
   renderScreen();
 
   expect(screen.getByRole('heading', { name: text(messages.title) })).not.toBeNull();
   expect(screen.getByDisplayValue('ལེའུ་དང་པོ།')).not.toBeNull();
   expect(screen.getByText('Section 2')).not.toBeNull();
   expect(within(lessonRow('སེམས་བསྐྱེད།')).getByText('11 min')).not.toBeNull();
-  expect(screen.getByText('སྐྱབས་འགྲོ།་གྱི་བསྡུས་དོན།')).not.toBeNull();
-  expect(screen.getByText('3 lessons · 25 min of audio')).not.toBeNull();
+  // A closed subsection is one line: its main content shows once it is opened for review.
+  expect(screen.queryByDisplayValue('སྐྱབས་འགྲོ།་གྱི་བསྡུས་དོན།')).toBeNull();
+  expect(screen.queryByText('སྐྱབས་འགྲོ།་གྱི་བསྡུས་དོན།')).toBeNull();
+  expect(screen.getByText('3 subsections · 25 min of audio')).not.toBeNull();
 });
 
 it('saves a renamed lesson a moment after typing', async () => {
   const user = userEvent.setup();
   renderScreen();
 
-  const title = screen.getByRole('textbox', { name: 'Title of lesson 2' });
+  const title = screen.getByRole('textbox', { name: 'Title of subsection 2' });
   await user.clear(title);
   await user.type(title, 'བྱང་ཆུབ་སེམས།');
 
@@ -108,7 +110,7 @@ it('switching a lesson off leaves it out of the count', async () => {
 
   await user.click(within(lessonRow('བསྔོ་བ།')).getByRole('checkbox'));
 
-  expect(screen.getByText('2 lessons · 21 min of audio')).not.toBeNull();
+  expect(screen.getByText('2 subsections · 21 min of audio')).not.toBeNull();
   await waitFor(() => expect(mockedApi.saveCourseDraft).toHaveBeenCalled(), { timeout: 2000 });
   expect(lastSaved().sections[1].lessons[0].include).toBe(false);
 });
@@ -117,7 +119,7 @@ it('edits a lesson’s questions, key points and reflection questions', async ()
   const user = userEvent.setup();
   renderScreen();
 
-  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+  await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
   const row = lessonRow('སྐྱབས་འགྲོ།');
   await user.click(within(row).getByRole('radio', { name: 'Option 3 is the right answer' }));
   await user.click(within(row).getByRole('button', { name: 'Remove Key point 1' }));
@@ -136,7 +138,7 @@ it('doesn’t save a lesson without a title, and says why', async () => {
   const user = userEvent.setup();
   renderScreen();
 
-  await user.clear(screen.getByRole('textbox', { name: 'Title of lesson 1' }));
+  await user.clear(screen.getByRole('textbox', { name: 'Title of subsection 1' }));
 
   expect(screen.getByRole('status').textContent).toBe(text(messages.problemLessonTitle));
   await new Promise((resolve) => { setTimeout(resolve, 1000); });
@@ -175,7 +177,7 @@ it('saves the last changes, then makes the course', async () => {
   });
   const onBuilt = renderScreen();
 
-  await user.type(screen.getByRole('textbox', { name: 'Title of lesson 3' }), '།');
+  await user.type(screen.getByRole('textbox', { name: 'Title of subsection 3' }), '།');
   await user.click(screen.getByLabelText(text(messages.approved)));
   await user.click(screen.getByRole('button', { name: text(messages.create) }));
 
@@ -200,7 +202,7 @@ it('hands the page the latest draft when the screen closes', async () => {
   const user = userEvent.setup();
   const { unmount } = renderScreen();
 
-  await user.type(screen.getByRole('textbox', { name: 'Title of lesson 3' }), '།');
+  await user.type(screen.getByRole('textbox', { name: 'Title of subsection 3' }), '།');
   unmount();
 
   expect(onDraftChange.mock.calls[0][0].sections[1].lessons[0].title).toBe('བསྔོ་བ།།');
@@ -213,7 +215,7 @@ describe('a save that fails', () => {
 
   const typeAndWait = async (milliseconds: number) => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    await user.type(screen.getByRole('textbox', { name: 'Title of lesson 3' }), '།');
+    await user.type(screen.getByRole('textbox', { name: 'Title of subsection 3' }), '།');
     await act(async () => { jest.advanceTimersByTime(milliseconds); });
   };
 
@@ -247,8 +249,8 @@ it('stops at what Studio takes: text lengths, and ten key points', async () => {
   const user = userEvent.setup();
   renderScreen();
 
-  expect(screen.getByRole('textbox', { name: 'Title of lesson 1' }).getAttribute('maxlength')).toBe('255');
-  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+  expect(screen.getByRole('textbox', { name: 'Title of subsection 1' }).getAttribute('maxlength')).toBe('255');
+  await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
   const row = lessonRow('སྐྱབས་འགྲོ།');
   for (let added = 0; added < 8; added += 1) {
     // eslint-disable-next-line no-await-in-loop
@@ -268,7 +270,7 @@ it('locks the draft while the course is being created', async () => {
 
   await waitFor(() => expect(mockedApi.buildCourse).toHaveBeenCalled());
   // Disabled by the fieldset around the draft.
-  expect(screen.getByRole('textbox', { name: 'Title of lesson 1' }).matches(':disabled')).toBe(true);
+  expect(screen.getByRole('textbox', { name: 'Title of subsection 1' }).matches(':disabled')).toBe(true);
   expect(screen.getByLabelText(text(messages.approved))).toHaveProperty('disabled', true);
 });
 
@@ -280,7 +282,7 @@ describe('a course that already has sections', () => {
 
     expect(screen.getByText('Section 3')).not.toBeNull();
     expect(screen.getByText('Section 4')).not.toBeNull();
-    expect(screen.getByText('This course already has 2 sections. These are added after them.')).not.toBeNull();
+    expect(screen.getByText('Added after the 2 sections already in this course.')).not.toBeNull();
   });
 
   it('gives no number to a section with no lesson kept', async () => {
@@ -354,7 +356,7 @@ describe('making the recording one section', () => {
     });
 
     expect((oneSection() as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText('One section can hold at most 50 lessons. Switch some off to make it one section.')).not.toBeNull();
+    expect(screen.getByText('One section can hold at most 50 subsections. Switch some off to make it one section.')).not.toBeNull();
   });
 
   it('isn’t offered when SherabAI made one section', () => {
@@ -365,7 +367,7 @@ describe('making the recording one section', () => {
 
 describe('practice questions', () => {
   const openLesson = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     return lessonRow('སྐྱབས་འགྲོ།');
   };
 
@@ -437,24 +439,24 @@ describe('practice questions', () => {
 it('shows an open lesson as the pages it becomes, and says when a page will be left out', async () => {
   const user = userEvent.setup();
   renderScreen();
-  await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+  await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
   const row = lessonRow('སྐྱབས་འགྲོ།');
 
   // In the course's order, each holding its own part of the lesson.
-  expect(within(row).getAllByRole('heading', { level: 3 }).map((heading) => heading.firstChild?.textContent)).toEqual([
-    'Listen page', 'Key points page', 'Check page', 'Reflect page',
+  expect(within(row).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
+    'Unit 1 Listen', 'Unit 2 Key points', 'Unit 3 Check1 of 10', 'Unit 4 Reflect1 of 10',
   ]);
-  const page = (name: string) => within(row).getByRole('region', { name: new RegExp(`^${name}`) });
-  expect(within(page('Listen page')).getByRole('button', { name: text(messages.showTranscript) })).not.toBeNull();
-  expect(within(page('Key points page')).getByRole('textbox', { name: text(messages.mainContent) })).not.toBeNull();
-  expect(within(page('Key points page')).getByRole('textbox', { name: 'Key point 1' })).not.toBeNull();
-  expect(within(page('Check page')).getByRole('textbox', { name: 'Question 1' })).not.toBeNull();
-  expect(within(page('Reflect page')).getByRole('textbox', { name: 'Reflection question 1' })).not.toBeNull();
+  const page = (name: string) => within(row).getByRole('region', { name: new RegExp(`^Unit \\d+ ${name}`) });
+  expect(within(page('Listen')).getByRole('button', { name: text(messages.showTranscript) })).not.toBeNull();
+  expect(within(page('Key points')).getByRole('textbox', { name: text(messages.mainContent) })).not.toBeNull();
+  expect(within(page('Key points')).getByRole('textbox', { name: 'Key point 1' })).not.toBeNull();
+  expect(within(page('Check')).getByRole('textbox', { name: 'Question 1' })).not.toBeNull();
+  expect(within(page('Reflect')).getByRole('textbox', { name: 'Reflection question 1' })).not.toBeNull();
   expect(within(row).queryByText(text(messages.unitLeftOut))).toBeNull();
 
   // With no reflection questions, the Reflect page won't be written.
-  await user.click(within(page('Reflect page')).getByRole('button', { name: 'Remove Reflection question 1' }));
-  expect(within(page('Reflect page')).getByText(text(messages.unitLeftOut))).not.toBeNull();
+  await user.click(within(page('Reflect')).getByRole('button', { name: 'Remove Reflection question 1' }));
+  expect(within(page('Reflect')).getByText(text(messages.unitLeftOut))).not.toBeNull();
 });
 
 describe('reordering by dragging', () => {
@@ -475,7 +477,7 @@ describe('reordering by dragging', () => {
   });
 
   const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     return lessonRow('སྐྱབས་འགྲོ།');
   };
 
@@ -548,7 +550,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('asks first, then puts the lesson’s text back, keeping whether it is kept', async () => {
     const user = userEvent.setup();
     renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
 
     // In the lesson's ⋯ menu; unchanged, there is nothing to reset.
@@ -557,7 +559,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
     expect(global.fetch).toHaveBeenCalledWith(SUGGESTION_URL);
     await user.keyboard('[Escape]');
 
-    await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
+    await user.type(within(row).getByRole('textbox', { name: 'Title of subsection 1' }), 'ཆེན་པོ།');
     await user.click(within(row).getByRole('button', { name: 'Remove Key point 1' }));
     await user.click(within(row).getByRole('checkbox'));
     await user.click(within(row).getByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ }));
@@ -575,11 +577,11 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('cancelling keeps the changes', async () => {
     const user = userEvent.setup();
     renderScreen({ downloads: { courseSuggestion: SUGGESTION_URL } });
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await within(row).findByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ });
 
-    await user.type(within(row).getByRole('textbox', { name: 'Title of lesson 1' }), 'ཆེན་པོ།');
+    await user.type(within(row).getByRole('textbox', { name: 'Title of subsection 1' }), 'ཆེན་པོ།');
     await user.click(within(row).getByRole('button', { name: /^More for “སྐྱབས་འགྲོ།/ }));
     await user.click(within(row).getByRole('button', { name: text(messages.reset) }));
     await user.click(within(row).getByRole('button', { name: text(messages.resetCancel) }));
@@ -590,7 +592,7 @@ describe('resetting a lesson to SherabAI’s suggestion', () => {
   it('isn’t offered without the suggestion', async () => {
     const user = userEvent.setup();
     renderScreen();
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     expect(within(lessonRow('སྐྱབས་འགྲོ།')).queryByRole('button', { name: /^More for/ })).toBeNull();
   });
 });
@@ -621,8 +623,8 @@ describe('listening to a lesson’s recordings', () => {
     return { courseDraft: value, downloads } as Partial<api.Job>;
   };
   const listenPage = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སེམས་བསྐྱེད།”' }));
-    return within(lessonRow('སེམས་བསྐྱེད།')).getByRole('region', { name: /^Listen page/ });
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སེམས་བསྐྱེད།”' }));
+    return within(lessonRow('སེམས་བསྐྱེད།')).getByRole('region', { name: /^Unit 1 Listen/ });
   };
 
   beforeEach(() => {
@@ -781,7 +783,7 @@ describe('a lesson’s transcript', () => {
     // Not loaded until a lesson is opened (its Listen page tells the voices apart from it).
     expect(global.fetch).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
 
@@ -803,7 +805,7 @@ describe('a lesson’s transcript', () => {
       ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2, start: 0, end: 53,
     };
     renderScreen({ courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL, clean: 'https://s3.example/clean.flac' } });
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
     await within(row).findByText('ཀ་ཁ།');
@@ -830,7 +832,7 @@ describe('a lesson’s transcript', () => {
   it('says so when the transcript can’t be loaded', async () => {
     const user = userEvent.setup();
     renderScreen();
-    await user.click(screen.getByRole('button', { name: 'Review the lesson “སྐྱབས་འགྲོ།”' }));
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
     const row = lessonRow('སྐྱབས་འགྲོ།');
     await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
     expect(within(row).getByText(text(messages.transcriptError))).not.toBeNull();

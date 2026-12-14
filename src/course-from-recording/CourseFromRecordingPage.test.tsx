@@ -1,9 +1,12 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import {
+  act, render, screen, waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+import { CourseHeaderContext } from '../course-header';
 import * as api from './data/api';
 import CourseFromRecordingPage from './CourseFromRecordingPage';
 import failedMessages from './failed/messages';
@@ -31,16 +34,21 @@ const text = (message: { defaultMessage?: string }) => message.defaultMessage as
 
 const COURSE_ID = 'course-v1:Sherab+tspc12+2026';
 
+// What the page puts in Studio's header (the app's setter).
+const setHeaderCourse = jest.fn();
+
 const renderAt = (path: string) => render(
-  <IntlProvider locale="en">
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/course-from-recording/:courseId" element={<CourseFromRecordingPage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
-  </IntlProvider>,
+  <CourseHeaderContext.Provider value={setHeaderCourse}>
+    <IntlProvider locale="en">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/course-from-recording/:courseId" element={<CourseFromRecordingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </IntlProvider>
+  </CourseHeaderContext.Provider>,
 );
 
 const COURSE_NAME = 'Introduction to the Middle Way';
@@ -59,17 +67,18 @@ it('opens the upload screen for a course with no recording yet', async () => {
 
   expect(screen.getByRole('heading', { name: messages.title.defaultMessage })).not.toBeNull();
   expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
-  expect(screen.getByText(COURSE_NAME)).not.toBeNull();
-  expect(screen.queryByText(COURSE_ID)).toBeNull();
+  // The course is named in Studio's header, not on the page.
+  expect(setHeaderCourse).toHaveBeenLastCalledWith({ id: COURSE_ID, title: COURSE_NAME });
+  expect(screen.queryByText(COURSE_NAME)).toBeNull();
   expect(mockedApi.getLatestJob).toHaveBeenCalledWith(COURSE_ID);
 });
 
-it("shows the course's id when Studio couldn't read its name", async () => {
+it("names the course by its id in the header when Studio couldn't read its name", async () => {
   mockedApi.getLatestJob.mockResolvedValue(latest(null, null));
 
   renderAt(`/course-from-recording/${COURSE_ID}`);
 
-  expect(await screen.findByText(COURSE_ID)).not.toBeNull();
+  await waitFor(() => expect(setHeaderCourse).toHaveBeenLastCalledWith({ id: COURSE_ID, title: COURSE_ID }));
 });
 
 const runningJob = (changes: Partial<api.Job> = {}) => ({

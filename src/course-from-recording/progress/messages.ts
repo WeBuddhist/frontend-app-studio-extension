@@ -34,7 +34,7 @@ const messages = defineMessages({
   buildTitle: {
     id: 'studio-extension.courseFromRecording.progress.buildTitle',
     defaultMessage: 'Building your draft course',
-    description: 'Title while the lesson audio is cut and the course is added to Studio.',
+    description: 'Title while the subsection audio is cut and the course is added to Studio.',
   },
   recordingWithLength: {
     id: 'studio-extension.courseFromRecording.progress.recordingWithLength',
@@ -99,22 +99,22 @@ const messages = defineMessages({
   stageTopicBreaks: {
     id: 'studio-extension.courseFromRecording.progress.stageTopicBreaks',
     defaultMessage: 'Reading the teaching and finding its natural topic breaks',
-    description: 'Part of suggesting a course: where one lesson ends and the next begins.',
+    description: 'Part of suggesting a course: where one subsection ends and the next begins.',
   },
   stageDraftLessons: {
     id: 'studio-extension.courseFromRecording.progress.stageDraftLessons',
-    defaultMessage: 'Writing each lesson’s content and questions',
+    defaultMessage: 'Writing each subsection’s content and questions',
     description: 'Part of suggesting a course.',
   },
   stageCutAudio: {
     id: 'studio-extension.courseFromRecording.progress.stageCutAudio',
-    defaultMessage: 'Cutting each lesson’s audio',
-    description: 'Part of building the course: the Tibetan and translator tracks of each lesson.',
+    defaultMessage: 'Cutting each subsection’s audio',
+    description: 'Part of building the course: the Tibetan and translator tracks of each subsection.',
   },
   stageWriteCourse: {
     id: 'studio-extension.courseFromRecording.progress.stageWriteCourse',
     defaultMessage: 'Adding it to Studio as a draft',
-    description: 'Part of building the course: writing the sections and lessons into the course.',
+    description: 'Part of building the course: writing the sections and subsections into the course.',
   },
   stageSpelling: {
     id: 'studio-extension.courseFromRecording.progress.stageSpelling',

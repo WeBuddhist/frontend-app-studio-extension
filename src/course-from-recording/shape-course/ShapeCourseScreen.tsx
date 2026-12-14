@@ -8,7 +8,7 @@ import {
   Alert, Button, Form, Icon, IconButton,
 } from '@openedx/paragon';
 import {
-  Add, ExpandLess, ExpandMore, Pause, PlayArrow, Undo,
+  Add, ExpandLess, ExpandMore, Layers, Pause, PlayArrow, PlaylistAdd, Undo,
 } from '@openedx/paragon/icons';
 
 import { apiErrorMessage, buildCourse, saveCourseDraft } from '../data/api';
@@ -464,22 +464,27 @@ const ShapeCourseScreen = ({
     </span>
   );
 
-  // One page (unit) of the lesson in the course, as a numbered card: its name, what it holds, and, when it has
-  // nothing in it, that it will be left out (the course is written without empty pages).
+  // One unit of the subsection in the course: "Unit 1" and its name on one line, a note when what to do isn't plain
+  // from its fields, and, when it has nothing in it, that it will be left out (the course is written without empty
+  // units).
   const unitCard = ({
-    id, number, name, note, count = null, empty = false, children,
+    id, number, name, note = null, count = null, empty = false, children,
   }: {
-    id: string, number: number, name: Message, note: Message, count?: number | null, empty?: boolean,
+    id: string, number: number, name: Message, note?: Message | null, count?: number | null, empty?: boolean,
     children: ReactNode,
   }) => (
     <section className={`recording-shape__unit${empty ? ' recording-shape__unit--empty' : ''}`} aria-labelledby={`${id}-heading`}>
       <div className="recording-shape__unit-head">
-        <span className="recording-shape__unit-number" aria-hidden="true">{number}</span>
         <h3 id={`${id}-heading`} className="recording-shape__unit-name">
-          {intl.formatMessage(name)}
-          {count !== null && countOf(count)}
+          <span className="recording-shape__unit-label">{intl.formatMessage(messages.unitLabel, { number })}</span>
+          {/* Read out as "Unit 1 Listen". */}
+          {' '}
+          <span className="recording-shape__unit-title">
+            {intl.formatMessage(name)}
+            {count !== null && countOf(count)}
+          </span>
         </h3>
-        <p className="recording-shape__unit-note">{intl.formatMessage(note)}</p>
+        {note && <p className="recording-shape__unit-note">{intl.formatMessage(note)}</p>}
         {empty && <p className="recording-shape__unit-empty">{intl.formatMessage(messages.unitLeftOut)}</p>}
       </div>
       {children}
@@ -491,7 +496,7 @@ const ShapeCourseScreen = ({
   const textList = (
     lesson: DraftLesson,
     field: ListField,
-    // Its label within the page, with its count; or none when it is all the page holds (labelled by the page).
+    // Its label within the unit, with its count; or none when it is all the unit holds (labelled by the unit).
     label: Message | null,
     labelledBy: string,
     item: Message,
@@ -720,7 +725,7 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // One of the lesson's recordings on its Listen page, as a small player: play/pause (going on from where it was
+  // One of the lesson's recordings on its Listen unit, as a small player: play/pause (going on from where it was
   // paused), its name, the time played and its length, and a bar to move through it (by pointer or arrow keys).
   const trackRow = (lesson: DraftLesson, track: string, name: string, pieces: Piece[]) => {
     const key = { lesson: lesson.id, track };
@@ -791,13 +796,13 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // An open lesson as the pages (units) it becomes in the course, in their order, so the author can see what is on
-  // which page: Listen (the audio and the teacher's words), Key points (the main content, then the key points),
+  // An open subsection as the units it becomes in the course, in their order, so the author can see what is on
+  // which unit: Listen (the audio and the teacher's words), Key points (the main content, then the key points),
   // Check (the practice questions) and Reflect (the reflection questions). The main content is the draft's
   // `summary`: the lesson's teaching written out, not a summary of it.
   const lessonUnits = (lesson: DraftLesson) => {
     const unitId = (name: string) => `recording-shape-${lesson.id}-${name}`;
-    // What the course writer leaves out: a page with nothing on it (blank key points and reflections don't count).
+    // What the course writer leaves out: a unit with nothing in it (blank key points and reflections don't count).
     const keyPointsEmpty = !lesson.summary.trim() && !lesson.keyPoints.some((point) => point.trim());
     const reflectEmpty = !lesson.reflection.some((question) => question.trim());
     return (
@@ -806,7 +811,6 @@ const ShapeCourseScreen = ({
           id: unitId('listen'),
           number: 1,
           name: messages.unitListen,
-          note: messages.listenUnitNote,
           children: (
             <>
               {lessonPlayers(lesson)}
@@ -830,7 +834,6 @@ const ShapeCourseScreen = ({
           id: unitId('keypoints'),
           number: 2,
           name: messages.unitKeyPoints,
-          note: messages.keyPointsUnitNote,
           empty: keyPointsEmpty,
           children: (
             <>
@@ -902,7 +905,8 @@ const ShapeCourseScreen = ({
     );
   };
 
-  const lessonRow = (lesson: DraftLesson, number: number) => {
+  // ``place`` is the subsection's place in its section in the course, or null when it is switched off.
+  const lessonRow = (lesson: DraftLesson, number: number, place: number | null) => {
     const isOpen = open === lesson.id;
     const suggestion = suggested.get(lesson.id);
     const classes = [
@@ -912,6 +916,12 @@ const ShapeCourseScreen = ({
     ];
     return (
       <li key={lesson.id} className={classes.filter(Boolean).join(' ')}>
+        {/* As "Section 1" over a section: which subsection of the section this becomes. */}
+        <span className="recording-shape__lesson-label" aria-hidden="true">
+          {place === null
+            ? intl.formatMessage(messages.subsectionNotAdded)
+            : intl.formatMessage(messages.subsectionLabel, { number: place })}
+        </span>
         <div className="recording-shape__lesson-head">
           <Form.Checkbox
             checked={lesson.include}
@@ -944,10 +954,10 @@ const ShapeCourseScreen = ({
             aria-label={isOpen ? undefined : intl.formatMessage(messages.reviewLesson, { title: lesson.title })}
             onClick={() => {
               const next = isOpen ? null : lesson.id;
-              // The player is on the open lesson's Listen page: closing it (or opening another) stops it.
+              // The player is on the open subsection's Listen unit: closing it (or opening another) stops it.
               if (playing && playing.lesson !== next) { player.current?.pause(); }
               setOpen(next);
-              // The Listen page works out its two recordings from the transcript.
+              // The Listen unit works out its two recordings from the transcript.
               setWantTranscript(true);
             }}
           >
@@ -986,9 +996,6 @@ const ShapeCourseScreen = ({
             </Button>
           </div>
         )}
-        {!isOpen && lesson.summary && (
-          <p className="recording-shape__preview" lang="bo">{lesson.summary}</p>
-        )}
         {isOpen && (
           <div className="recording-shape__details">
             {lessonUnits(lesson)}
@@ -1012,12 +1019,22 @@ const ShapeCourseScreen = ({
 
   return (
     <section className="recording-shape" aria-labelledby="recording-shape-title">
-      <header>
+      <header className="recording-shape__header">
         <h2 id="recording-shape-title" className="recording-shape__title">{intl.formatMessage(messages.title)}</h2>
         <p className="recording-shape__intro">{intl.formatMessage(messages.intro)}</p>
-        {existing > 0 && (
-          <p className="recording-shape__intro">{intl.formatMessage(messages.addedAfter, { count: existing })}</p>
-        )}
+        {/* How the course is made from it: short facts, each on its own line with an icon. */}
+        <ul className="recording-shape__facts">
+          <li className="recording-shape__fact">
+            <Icon src={Layers} className="recording-shape__fact-icon" />
+            {intl.formatMessage(messages.unitsNote)}
+          </li>
+          {existing > 0 && (
+            <li className="recording-shape__fact">
+              <Icon src={PlaylistAdd} className="recording-shape__fact-icon" />
+              {intl.formatMessage(messages.addedAfter, { count: existing })}
+            </li>
+          )}
+        </ul>
       </header>
 
       {clean && (
@@ -1082,10 +1099,11 @@ const ShapeCourseScreen = ({
         {sections.map((section) => {
           const added = section.lessons.some((lesson) => lesson.include);
           if (added) { sectionNumber += 1; }
+          let place = 0;
           return (
             <div key={section.id} className="recording-shape__section">
               <Form.Group controlId={`recording-shape-${section.id}`} className="recording-shape__section-head">
-                <Form.Label className="recording-shape__section-label">
+                <Form.Label className={`recording-shape__section-label${added ? '' : ' recording-shape__section-label--off'}`}>
                   {added
                     ? intl.formatMessage(messages.sectionLabel, { number: sectionNumber })
                     : intl.formatMessage(messages.sectionNotAdded)}
@@ -1101,7 +1119,8 @@ const ShapeCourseScreen = ({
               <ul className="recording-shape__lessons">
                 {section.lessons.map((lesson) => {
                   lessonNumber += 1;
-                  return lessonRow(lesson, lessonNumber);
+                  if (lesson.include) { place += 1; }
+                  return lessonRow(lesson, lessonNumber, lesson.include ? place : null);
                 })}
               </ul>
             </div>

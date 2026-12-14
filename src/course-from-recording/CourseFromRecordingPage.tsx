@@ -3,10 +3,11 @@ import { useIntl } from '@edx/frontend-platform/i18n';
 import {
   Alert, Container, Icon, Spinner,
 } from '@openedx/paragon';
-import { DeleteSweep, GraphicEq, MenuBook } from '@openedx/paragon/icons';
+import { DeleteSweep, GraphicEq } from '@openedx/paragon/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 
+import { useCourseHeader } from '../course-header';
 import { apiErrorMessage, getLatestJob } from './data/api';
 import type { Job, LatestJob } from './data/api';
 import { allSectionsDeleted } from './data/draft';
@@ -31,7 +32,7 @@ const POLL_MILLISECONDS = 5000;
 
 /**
  * The course-from-recording tool: turns a teaching recording into this course's outline.
- * One route for the whole tool. Under the tool's name and the course's, the list of steps runs down the left;
+ * One route for the whole tool, its course named in Studio's header. Under the tool's name the steps run down the left;
  * beside it, each step has its own screen, and the page opens the one the course's latest job has reached.
  */
 const CourseFromRecordingPage = () => {
@@ -159,6 +160,9 @@ const CourseFromRecordingPage = () => {
   }
 
   const loaded = !latestJob.isPending && !latestJob.isError;
+  // The course in Studio's header, as on Studio's course pages: its name once Studio has given it (its id when
+  // Studio couldn't read the name).
+  useCourseHeader(loaded ? { id: courseId, title: latestJob.data?.courseName || courseId } : null);
 
   return (
     <Container size="lg" className="course-from-recording">
@@ -168,14 +172,6 @@ const CourseFromRecordingPage = () => {
         </span>
         <div className="course-from-recording__heading">
           <h1 className="course-from-recording__title">{intl.formatMessage(messages.title)}</h1>
-          {loaded && (
-            <p className="course-from-recording__course">
-              <Icon src={MenuBook} className="course-from-recording__course-icon" />
-              <span className="sr-only">{intl.formatMessage(messages.courseLabel)}</span>
-              {/* The id only when Studio couldn't read the course's name. */}
-              <span className="course-from-recording__course-name">{latestJob.data?.courseName || courseId}</span>
-            </p>
-          )}
         </div>
         {/* On every step after the upload: delete what was made so far and begin again. Not once the course is
             written: the next recording is added with "Add another recording". */}

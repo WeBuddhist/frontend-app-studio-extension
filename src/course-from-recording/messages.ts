@@ -3,8 +3,8 @@ import { defineMessages } from '@edx/frontend-platform/i18n';
 const messages = defineMessages({
   title: {
     id: 'studio-extension.courseFromRecording.title',
-    defaultMessage: 'Create a course from a teaching recording',
-    description: 'Heading of the course-from-recording tool.',
+    defaultMessage: 'From a teaching recording',
+    description: 'Heading of the course-from-recording tool: its name in Studio’s “Create with a tool” menu.',
   },
   moreActions: {
     id: 'studio-extension.courseFromRecording.moreActions',
@@ -15,11 +15,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.startOverDescription',
     defaultMessage: 'Delete what has been made and begin again',
     description: 'Under "Start over" in the ⋯ menu: what it does.',
-  },
-  courseLabel: {
-    id: 'studio-extension.courseFromRecording.courseLabel',
-    defaultMessage: 'Course:',
-    description: 'Read out by screen readers before the course’s name, under the tool’s heading.',
   },
   loading: {
     id: 'studio-extension.courseFromRecording.loading',
