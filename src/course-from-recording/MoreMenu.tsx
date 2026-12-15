@@ -7,6 +7,8 @@ export interface MoreMenuItem {
   /** What it does, in a few words, under its label. */
   description?: string;
   icon?: ComponentType<SVGProps<SVGSVGElement>>;
+  /** The icon upside down, e.g. arrows that should point down, to what comes after. */
+  flipIcon?: boolean;
   /** It deletes work: shown in red, as a warning. */
   danger?: boolean;
   onClick: () => void;
@@ -52,7 +54,7 @@ const MoreMenu = ({
           onClick={item.onClick}
         >
           {item.icon && (
-            <span className="recording-more__icon">
+            <span className={`recording-more__icon${item.flipIcon ? ' recording-more__icon--flipped' : ''}`}>
               <Icon src={item.icon} />
             </span>
           )}

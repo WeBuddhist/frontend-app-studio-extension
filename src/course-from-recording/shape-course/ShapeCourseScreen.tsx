@@ -1,6 +1,7 @@
 import {
-  Fragment, useEffect, useMemo, useRef, useState,
+  Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import { camelCaseObject } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
@@ -8,12 +9,13 @@ import {
   Alert, Button, Form, Icon, IconButton, Spinner, Toast,
 } from '@openedx/paragon';
 import {
-  Add, CallMerge, CallSplit, CheckCircle, Close, ContentCut, Error as ErrorIcon, ExpandLess, ExpandMore,
-  FormatListBulleted, Headphones, InfoOutline, MergeType, North, Pause, PlayArrow, Quiz, SelfImprovement, South, Undo,
+  Add, CallMerge, CallSplit, Check, CheckCircle, Close, ContentCut, Error as ErrorIcon, ExpandLess, ExpandMore,
+  FormatListBulleted, Headphones, MergeType, North, Pause, PlayArrow, Quiz, SelfImprovement, South, Subject, SwapVert,
+  Undo,
 } from '@openedx/paragon/icons';
 
 import {
-  apiErrorMessage, buildCourse, combineLessons, markRewriteSeen, saveCourseDraft, splitLesson,
+  apiErrorMessage, buildCourse, combineLessons, markRewriteSeen, moveLine, saveCourseDraft, splitLesson,
 } from '../data/api';
 import type {
   CourseDraft, DraftLesson, DraftQuestion, DraftSection, Job, LessonRewrite, TranscriptLine,
@@ -44,6 +46,10 @@ const SAVE_AFTER_MS = 800;
 const RETRY_AFTER_MS = 5000;
 
 /** Worth trying again by itself: no answer, or Studio busy or down. Not a refusal (400, 409...). */
+// Where the page keeps the space under the steps (CourseFromRecordingPage's ASIDE_ID; not imported, so this screen
+// doesn't depend on the page).
+const OUTLINE_SLOT = 'course-from-recording-aside';
+
 const isTransient = (error: unknown) => {
   const status = (error as { response?: { status?: number } })?.response?.status;
   return !status || status >= 500 || status === 429;
@@ -60,6 +66,9 @@ const badQuestion = ({ question, options }: DraftQuestion) => {
   const texts = options.map((option) => option.trim());
   return !question.trim() || texts.includes('') || new Set(texts).size !== texts.length;
 };
+
+/** What stops a lesson being saved as it is: no title, or a practice question that doesn't work. */
+const lessonProblem = (lesson: DraftLesson) => !lesson.title.trim() || lesson.mcq.some(badQuestion);
 
 /** What stops the draft from being saved (Studio would refuse it), or null. */
 const problemOf = (draft: CourseDraft): Message | null => {
@@ -128,9 +137,20 @@ interface ShapeCourseScreenProps {
   onRewriteAsked: (job: Job) => void;
   /**
    * Called with the author's latest draft when the screen closes (e.g. to confirm Start over), so the page's
-   * copy of the job is current if the screen opens again: it starts from that copy.
+   * copy of the job is current if the screen opens again: it starts from that copy. ``handoff`` settles once
+   * the save still under way when it closed is done; the page gives it to the screen opened next (``handoff``).
    */
-  onDraftChange: (draft: CourseDraft, draftRevision: number) => void;
+  onDraftChange: (draft: CourseDraft, draftRevision: number, handoff: Promise<SaveHandoff>) => void;
+  /** Called once SherabAI's lessons (request ``id``) are in the draft, so the page's copy doesn't offer them again. */
+  onRewriteApplied?: (requestId: string) => void;
+  /** The last screen's save, still under way when it closed: this one waits for it before saving. */
+  handoff?: Promise<SaveHandoff> | null;
+}
+
+/** Where the last screen's saving ended: Studio's revision then, and whether changes were left unsaved. */
+export interface SaveHandoff {
+  revision: number;
+  unsaved: boolean;
 }
 
 /**
@@ -143,7 +163,7 @@ interface ShapeCourseScreenProps {
  * audio and adds the course to Studio, unpublished.
  */
 const ShapeCourseScreen = ({
-  job, onLinksExpired, onBuilt, onRewriteAsked, onDraftChange,
+  job, onLinksExpired, onBuilt, onRewriteAsked, onDraftChange, onRewriteApplied, handoff,
 }: ShapeCourseScreenProps) => {
   const intl = useIntl();
   const [draft, setDraft] = useState<CourseDraft>(job.courseDraft as CourseDraft);
@@ -160,8 +180,25 @@ const ShapeCourseScreen = ({
   // the subsection being split while its picker is open, and the line chosen to start its second part; while the
   // request is sent; and why the last one failed, shown under the subsections it was for.
   const [confirmCombine, setConfirmCombine] = useState<string | null>(null);
-  const [splitPick, setSplitPick] = useState<string | null>(null);
-  const [splitLine, setSplitLine] = useState<number | null>(null);
+  // Cutting a subsection in its transcript: splitting it, or changing where the next one starts; and the line
+  // chosen for the (new) next subsection to start with, once there is one.
+  // The course outline beside the screen, under the steps (the page's ASIDE_ID), once that is on the page; and the
+  // part of the screen to bring into view, once it is drawn (from the outline).
+  const [aside, setAside] = useState<HTMLElement | null>(null);
+  useEffect(() => { setAside(document.getElementById(OUTLINE_SLOT)); }, []);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jumpTo) { return; }
+    const target = document.getElementById(jumpTo);
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    setJumpTo(null);
+  }, [jumpTo]);
+  // Units the author has folded away (by unitId), so only their headers show.
+  const [collapsedUnits, setCollapsedUnits] = useState<Set<string>>(() => new Set());
+  // The line just chosen while cutting, and where it was on the screen: choosing moves the "starts here" line, so
+  // the lines shift; the list scrolls back by as much, so the line chosen stays under the pointer.
+  const cutAnchor = useRef<{ key: string; top: number } | null>(null);
+  const [cutMode, setCutMode] = useState<{ lessonId: string; kind: 'split' | 'move'; line: number | null } | null>(null);
   const [asking, setAsking] = useState(false);
   const [rewriteError, setRewriteError] = useState<{
     kind: LessonRewrite['kind']; lessons: string[]; line?: number | null; message: string;
@@ -176,13 +213,15 @@ const ShapeCourseScreen = ({
   // Where in the recording the player is, to the half second, while something plays.
   const [position, setPosition] = useState(0);
 
-  // SherabAI's suggestion as it was first made, for "Reset to suggestion".
+  // SherabAI's suggestion as it was first made, for "Reset to suggestion"; and, for a subsection it wrote again
+  // (combined, split or moved), what it wrote then.
   const suggestionFile = useServiceFile<object>(job.id, 'suggestion', job.downloads?.courseSuggestion);
   const suggested = useMemo(() => {
     const suggestion = suggestionFile.data ? camelCaseObject(suggestionFile.data) as CourseDraft : null;
     const lessons = (suggestion?.sections ?? []).flatMap((section) => section.lessons);
-    return new Map(lessons.map((lesson) => [lesson.id, lesson]));
-  }, [suggestionFile.data]);
+    const rewritten = (job.rewrittenTexts ?? []).map(({ id, text }) => [id, { id, ...text } as DraftLesson] as const);
+    return new Map([...lessons.map((lesson) => [lesson.id, lesson] as const), ...rewritten]);
+  }, [suggestionFile.data, job.rewrittenTexts]);
 
   // The transcript, loaded the first time a lesson's is shown (and shared with the transcript screen's copy).
   const [wantTranscript, setWantTranscript] = useState(false);
@@ -204,6 +243,10 @@ const ShapeCourseScreen = ({
   const ended = useRef(false);
   const transcriptList = useRef<HTMLOListElement>(null);
   const clean = job.downloads?.clean;
+  // The link the player has. Studio signs a new link each time the page reads the job (every few seconds while
+  // SherabAI writes, and when the window gets focus); a new src would stop what is playing, so the player takes a
+  // new one only while nothing plays, or after its own link failed (expired).
+  const [audioSrc, setAudioSrc] = useState(clean);
 
   // Saving: a moment after the last change the latest draft goes to Studio, one save at a time.
   const latest = useRef(draft);
@@ -214,6 +257,8 @@ const ShapeCourseScreen = ({
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const running = useRef<Promise<boolean> | null>(null);
   const mounted = useRef(true);
+  // SherabAI's lessons just put in the draft (their request's id), until a save has them.
+  const awaitingSave = useRef<string | null>(null);
 
   const save = async (): Promise<boolean> => {
     clearTimeout(timer.current);
@@ -225,8 +270,14 @@ const ShapeCourseScreen = ({
     if (problemOf(latest.current)) { return false; }
     unsaved.current = false;
     setSaveState('saving');
+    const applied = awaitingSave.current;
     running.current = saveCourseDraft(job.id, forSaving(latest.current), revision.current).then((saved) => {
       revision.current = saved.draftRevision;
+      if (applied && awaitingSave.current === applied) {
+        awaitingSave.current = null;
+        onRewriteApplied?.(applied);
+        markRewriteSeen(job.id, applied).catch(() => {});
+      }
       return true;
     }, (error) => {
       unsaved.current = true;
@@ -258,11 +309,30 @@ const ShapeCourseScreen = ({
       if (unsaved.current) { event.preventDefault(); }
     };
     window.addEventListener('beforeunload', warn);
+    // The last screen closed while saving: wait for that save (as for one of this screen's own) and go on from the
+    // revision it reached, saving what it couldn't.
+    if (handoff) {
+      const waiting = handoff.then((last) => {
+        revision.current = last.revision;
+        if (last.unsaved) {
+          unsaved.current = true;
+          setSaveState('failed');
+        }
+        return !last.unsaved;
+      });
+      running.current = waiting;
+      waiting.then(() => {
+        if (running.current === waiting) { running.current = null; }
+        if (unsaved.current && mounted.current) { save(); }
+      });
+    }
     return () => {
       mounted.current = false;
       window.removeEventListener('beforeunload', warn);
-      if (unsaved.current) { save(); }
-      onDraftChange(latest.current, revision.current);
+      const draftNow = latest.current;
+      // Finish saving (or wait for the save under way), then say where it ended.
+      const lastSave = save().then((ok) => ({ revision: revision.current, unsaved: !ok || unsaved.current }));
+      onDraftChange(draftNow, revision.current, lastSave);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -327,10 +397,14 @@ const ShapeCourseScreen = ({
       putIn.current.add(request.id);
       const sections = putRewritten(latest.current.sections, request.lessons, request.result);
       if (sections) {
-        regroup(sections, request.kind === 'split' ? messages.regroupedSplit : messages.regroupedCombine);
+        regroup(sections, {
+          combine: messages.regroupedCombine, split: messages.regroupedSplit, move: messages.regroupedMoveLine,
+        }[request.kind]);
+        // Said once a save with them in it is done (see save): from then they are the page's (to keep or undo),
+        // and the screen opened again doesn't put them in a second time. Not before: unsaved, they must still come
+        // back if the author leaves.
+        awaitingSave.current = request.id;
         save();
-        // From now on they are the page's (to keep or undo): opened again, it doesn't put them in a second time.
-        markRewriteSeen(job.id, request.id).catch(() => {});
       }
     } else if (request.state === 'failed' && seenWriting.current === request.id) {
       // Only a failure this page saw coming: not an old one, when the page opens again.
@@ -350,25 +424,37 @@ const ShapeCourseScreen = ({
     asked: { kind: LessonRewrite['kind']; lessons: string[]; line?: number },
   ) => {
     setConfirmCombine(null);
-    setSplitPick(null);
-    setSplitLine(null);
+    setCutMode(null);
     setRewriteError(null);
     // An earlier Undo would now put back a draft the request can't follow.
     setUndo(null);
     if (open && asked.lessons.includes(open)) { setOpen(null); }
     setAsking(true);
-    // The draft goes with the request: no save of the same draft alongside it.
+    // The draft goes with the request, which takes its turn with the saves: one at a time, each following the
+    // revision the one before reached (Studio refuses two from the same one).
     clearTimeout(timer.current);
-    if (running.current) { await running.current; }
+    while (running.current) {
+      await running.current; // eslint-disable-line no-await-in-loop
+    }
+    clearTimeout(timer.current);
     const sent = latest.current;
-    try {
-      const updated = await send(forSaving(sent));
-      revision.current = updated.draftRevision ?? revision.current;
+    const sending = send(forSaving(sent)).then((answer) => {
+      revision.current = answer.draftRevision ?? revision.current;
       if (latest.current === sent) {
         unsaved.current = false;
         setSaveState('saved');
         setSaveError('');
       }
+      return answer;
+    });
+    // A save asked for meanwhile waits for this, then goes on from its revision.
+    const turn: Promise<boolean> = sending.then(() => true, () => true).then((done) => {
+      if (running.current === turn) { running.current = null; }
+      return done;
+    });
+    running.current = turn;
+    try {
+      const updated = await sending;
       seenWriting.current = updated.lessonRewrite?.id ?? null;
       onRewriteAsked(updated);
     } catch (error) {
@@ -388,6 +474,25 @@ const ShapeCourseScreen = ({
     (sent) => splitLesson(job.id, lessonId, line, sent, revision.current),
     { kind: 'split', lessons: [lessonId], line },
   );
+  const askMove = (lessonId: string, nextId: string, line: number) => ask(
+    (sent) => moveLine(job.id, lessonId, line, sent, revision.current),
+    { kind: 'move', lessons: [lessonId, nextId], line },
+  );
+
+  useLayoutEffect(() => {
+    const anchor = cutAnchor.current;
+    cutAnchor.current = null;
+    const row = anchor && document.querySelector<HTMLElement>(`[data-cut-line="${anchor.key}"]`);
+    if (!anchor || !row) { return; }
+    const shift = row.getBoundingClientRect().top - anchor.top;
+    if (!shift) { return; }
+    const list = row.closest<HTMLElement>('.recording-shape__cut-lines');
+    if (list && list.scrollHeight > list.clientHeight) {
+      list.scrollTop += shift;
+    } else {
+      window.scrollBy(0, shift);
+    }
+  }, [cutMode]);
 
   useEffect(() => {
     if (focusSection) {
@@ -543,10 +648,15 @@ const ShapeCourseScreen = ({
     return () => cancelAnimationFrame(frame);
   }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    if (clean !== audioSrc && (!playing || refreshed.current)) {
+      setAudioSrc(clean);
+    }
+  }, [clean, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     if (wanted.current && refreshed.current) {
       playPieces(wanted.current.key, wanted.current.pieces, wanted.current.from);
     }
-  }, [clean]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [audioSrc]); // eslint-disable-line react-hooks/exhaustive-deps
   const onAudioError = () => {
     if (refreshed.current) {
       wanted.current = null;
@@ -642,30 +752,53 @@ const ShapeCourseScreen = ({
   // One unit of the subsection in the course: "Unit 1" and its name on one line, a note when what to do isn't plain
   // from its fields, and, when it has nothing in it, that it will be left out (the course is written without empty
   // units).
+  // The header folds the unit away or opens it again: the whole band is the button, with a chevron at its end.
+  const toggleUnit = (id: string) => setCollapsedUnits((before) => {
+    const after = new Set(before);
+    if (after.has(id)) { after.delete(id); } else { after.add(id); }
+    return after;
+  });
   const unitCard = ({
     id, number, name, icon, note = null, count = null, empty = false, children,
   }: {
     id: string, number: number, name: Message, icon: typeof Headphones, note?: Message | null,
     count?: number | null, empty?: boolean, children: ReactNode,
-  }) => (
-    <section className={`recording-shape__unit${empty ? ' recording-shape__unit--empty' : ''}`} aria-labelledby={`${id}-heading`}>
-      <div className="recording-shape__unit-head">
-        <Icon src={icon} className="recording-shape__unit-icon" />
-        <h3 id={`${id}-heading`} className="recording-shape__unit-name">
-          <span className="recording-shape__unit-label">{intl.formatMessage(messages.unitLabel, { number })}</span>
-          {/* Read out as "Unit 1 Listen". */}
-          {' '}
-          <span className="recording-shape__unit-title">
-            {intl.formatMessage(name)}
-            {count !== null && countOf(count)}
-          </span>
-        </h3>
-        {note && <p className="recording-shape__unit-note">{intl.formatMessage(note)}</p>}
-        {empty && <p className="recording-shape__unit-empty">{intl.formatMessage(messages.unitLeftOut)}</p>}
-      </div>
-      <div className="recording-shape__unit-body">{children}</div>
-    </section>
-  );
+  }) => {
+    const collapsed = collapsedUnits.has(id);
+    const classes = [
+      'recording-shape__unit',
+      empty ? 'recording-shape__unit--empty' : '',
+      collapsed ? 'recording-shape__unit--collapsed' : '',
+    ];
+    return (
+      <section className={classes.filter(Boolean).join(' ')} aria-labelledby={`${id}-heading`}>
+        <div className="recording-shape__unit-head">
+          <Icon src={icon} className="recording-shape__unit-icon" />
+          <h3 id={`${id}-heading`} className="recording-shape__unit-name">
+            <button
+              type="button"
+              className="recording-shape__unit-toggle"
+              aria-expanded={!collapsed}
+              aria-controls={`${id}-body`}
+              onClick={() => toggleUnit(id)}
+            >
+              <span className="recording-shape__unit-label">{intl.formatMessage(messages.unitLabel, { number })}</span>
+              {/* Read out as "Unit 1 Listen". */}
+              {' '}
+              <span className="recording-shape__unit-title">
+                {intl.formatMessage(name)}
+                {count !== null && countOf(count)}
+              </span>
+              <Icon src={collapsed ? ExpandMore : ExpandLess} className="recording-shape__unit-chevron" />
+            </button>
+          </h3>
+          {note && !collapsed && <p className="recording-shape__unit-note">{intl.formatMessage(note)}</p>}
+          {empty && <p className="recording-shape__unit-empty">{intl.formatMessage(messages.unitLeftOut)}</p>}
+        </div>
+        {!collapsed && <div id={`${id}-body`} className="recording-shape__unit-body">{children}</div>}
+      </section>
+    );
+  };
 
   // A list of short texts (key points, reflection questions): each row dragged by its handle to reorder, with a
   // Remove button, and an Add button.
@@ -852,8 +985,198 @@ const ShapeCourseScreen = ({
     }
   };
 
+  // A subsection's number in its section in the course (as "Subsection 2" over its title), or 1.
+  const placeOf = (lessonId: string) => {
+    // As the rows are numbered: in the section shown (the one section, when the recording is written as one).
+    const section = shownSections(draft).find((item) => item.lessons.some((one) => one.id === lessonId));
+    const keptHere = (section?.lessons ?? []).filter((one) => one.include);
+    return Math.max(1, keptHere.findIndex((one) => one.id === lessonId) + 1);
+  };
+
+  /** A length in words for the author: '45 s', or '2:05'. */
+  const lengthOf = (seconds: number) => {
+    const rounded = Math.max(0, Math.round(seconds));
+    return rounded < 60 ? `${rounded} s` : clock(rounded);
+  };
+
+  // A transcript line's time, which plays and pauses it: it plays its voice's recording of ``owner`` (the subsection
+  // the line is in) from there, the same recording as the players over the transcript, so the two go together (one
+  // shows what the other plays, and pausing either pauses both). While the line is being heard it shows ⏸.
+  const lineTime = (owner: DraftLesson, line: TranscriptLine, index: number) => {
+    const time = clock(line.start);
+    if (!clean) { return <span className="recording-shape__transcript-time">{time}</span>; }
+    // Its own voice's recording at this line (not, say, the teacher's going past the translator's line).
+    const heard = playing?.lesson === owner.id && index === nowLine
+      && (playing.track === trackOf(line.speaker) || playing.track === 'line');
+    return (
+      <button
+        type="button"
+        className={`recording-shape__transcript-time${heard ? ' recording-shape__transcript-time--active' : ''}`}
+        aria-label={intl.formatMessage(heard ? messages.pauseAt : messages.playFrom, { time })}
+        onClick={() => (heard ? player.current?.pause() : playLine(owner, line))}
+      >
+        <Icon src={heard ? Pause : PlayArrow} />
+        {time}
+      </button>
+    );
+  };
+
+  /** Numbers ``from`` to ``to``. */
+  const range = (from: number, to: number) => (
+    Array.from({ length: Math.max(0, to - from + 1) }, (_, at) => from + at)
+  );
+
+  // Cutting a subsection, as a step of its own over its transcript: splitting it (``next`` undefined: its lines
+  // only) or changing where the next subsection starts (its lines, then the next one's). The author picks the line
+  // the (new) next subsection starts with: a "✂ Subsection 3 starts here" line goes over it, and a bar at the left
+  // of each line shows which subsection it ends up in. Then the two lengths, and Split / Move the line, or Cancel.
+  const cutEditor = (lesson: DraftLesson, next: DraftLesson | undefined, place: number) => {
+    const lines = transcript.data ?? [];
+    const edits = job.transcriptEdits ?? {};
+    const moving = Boolean(next);
+    const lastLine = next ? next.lastLine : lesson.lastLine;
+    const end = next ? next.end : lesson.end;
+    const chosen = cutMode?.line ?? null;
+    // Where the next subsection starts: the line chosen, or (moving) where it starts now.
+    const boundary = chosen ?? (next ? next.firstLine : null);
+    const changed = next ? boundary !== next.firstLine : boundary !== null;
+    const said = (index: number) => (
+      lines[index]?.speaker === 'teacher' && Boolean((edits[index] ?? lines[index]?.text ?? '').trim())
+    );
+    let blocked = '';
+    if (rewriting || asking) {
+      blocked = intl.formatMessage(messages.rewriteBusy);
+    } else if (problem) {
+      blocked = intl.formatMessage(problem);
+    }
+    const headingId = `recording-shape-${lesson.id}-cut`;
+    const at = boundary !== null ? lines[boundary]?.start ?? lesson.start : null;
+    return (
+      <div className="recording-shape__cut-editor" role="group" aria-labelledby={headingId}>
+        <div className="recording-shape__cut-head">
+          <p id={headingId} className="recording-shape__cut-title">
+            {moving
+              ? intl.formatMessage(messages.cutMoveTitle, { number: place + 1 })
+              : intl.formatMessage(messages.cutSplitTitle, { current: place })}
+          </p>
+          <p className="recording-shape__cut-help">
+            {intl.formatMessage(moving ? messages.cutMoveHelp : messages.cutSplitHelp, {
+              current: place, number: place + 1,
+            })}
+          </p>
+        </div>
+        <ol className="recording-shape__cut-lines">
+          <li className="recording-shape__cut-part" aria-hidden="true">
+            {intl.formatMessage(messages.cutPart, { number: place })}
+          </li>
+          {range(lesson.firstLine, lastLine).map((index) => {
+            const line = lines[index];
+            if (!line) { return null; }
+            const time = clock(line.start);
+            const speaker = SPEAKERS[line.speaker];
+            const isBoundary = index === boundary;
+            // Any line the teacher says can start the next subsection, but the first (nothing would be left above)
+            // and the one it starts with already.
+            const choosable = said(index) && index > lesson.firstLine && !isBoundary;
+            let owner = '';
+            if (boundary !== null) { owner = index >= boundary ? 'second' : 'first'; }
+            const words = line.text === null ? (
+              <span className="recording-shape__transcript-skipped">
+                {intl.formatMessage(messages.transcriptPart, {
+                  speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
+                  duration: partLength(line),
+                })}
+              </span>
+            ) : <span className="recording-shape__cut-text" lang="bo">{edits[index] ?? line.text}</span>;
+            return (
+              <Fragment key={index}>
+                {isBoundary && (
+                  <li className="recording-shape__cut-divider" aria-hidden="true">
+                    <Icon src={ContentCut} className="recording-shape__cut-divider-icon" />
+                    <span>{intl.formatMessage(messages.cutStartsHere, { number: place + 1 })}</span>
+                  </li>
+                )}
+                <li
+                  data-cut-line={`${lesson.id}:${index}`}
+                  className={[
+                    'recording-shape__cut-line',
+                    owner ? `recording-shape__cut-line--${owner}` : '',
+                    isBoundary ? 'recording-shape__cut-line--chosen' : '',
+                  ].filter(Boolean).join(' ')}
+                >
+                  {lineTime(next && index >= next.firstLine ? next : lesson, line, index)}
+                  {choosable ? (
+                    <button
+                      type="button"
+                      className="recording-shape__cut-choose"
+                      aria-pressed={isBoundary}
+                      aria-label={intl.formatMessage(messages.cutLine, { number: place + 1, time })}
+                      onClick={(event) => {
+                        const top = event.currentTarget.closest('li')?.getBoundingClientRect().top;
+                        cutAnchor.current = top === undefined ? null : { key: `${lesson.id}:${index}`, top };
+                        setCutMode({ lessonId: lesson.id, kind: moving ? 'move' : 'split', line: index });
+                      }}
+                    >
+                      {words}
+                      <span className="recording-shape__cut-hint" aria-hidden="true">
+                        {intl.formatMessage(messages.cutStartHere)}
+                      </span>
+                    </button>
+                  ) : (
+                    <div
+                      className={`recording-shape__cut-choose recording-shape__cut-choose--${isBoundary ? 'start' : 'fixed'}`}
+                    >
+                      {words}
+                      {/* The line chosen, where "Start here" is on the others: where the next one starts now. */}
+                      {isBoundary && (
+                        <span className="recording-shape__cut-current">
+                          <Icon src={Check} className="recording-shape__cut-current-icon" />
+                          {intl.formatMessage(changed ? messages.cutNewStart : messages.cutStartsNow)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </li>
+              </Fragment>
+            );
+          })}
+        </ol>
+        <div className="recording-shape__cut-actions">
+          <span className="recording-shape__cut-summary">
+            {blocked || (changed && at !== null ? intl.formatMessage(messages.cutSummary, {
+              current: place,
+              number: place + 1,
+              first: lengthOf(at - lesson.start),
+              second: lengthOf(end - at),
+            }) : '')}
+          </span>
+          <Button variant="tertiary" size="sm" onClick={() => setCutMode(null)}>
+            {intl.formatMessage(messages.resetCancel)}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            iconBefore={moving ? SwapVert : ContentCut}
+            disabled={!changed || Boolean(blocked) || boundary === null}
+            onClick={() => {
+              if (boundary === null) { return; }
+              if (next) {
+                askMove(lesson.id, next.id, boundary);
+              } else {
+                askSplit(lesson.id, boundary);
+              }
+            }}
+          >
+            {intl.formatMessage(moving ? messages.cutMoveYes : messages.cutSplitYes)}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   // What was said in the lesson, read-only: the author's corrections in, the parts not written down as short rows.
-  // A line's time plays its voice from there; while the lesson plays, the line being heard is marked.
+  // A line's time plays its voice from there; while the lesson plays, the line being heard is marked. Over it, the
+  // two ways to cut the subsection, each opening the transcript as a step of its own (cutEditor).
   const transcriptPanel = (lesson: DraftLesson) => {
     if (transcript.isError || !job.downloads?.transcriptJson) {
       return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptError)}</p>;
@@ -861,44 +1184,103 @@ const ShapeCourseScreen = ({
     if (!transcript.data) {
       return <p className="recording-shape__transcript-note">{intl.formatMessage(messages.transcriptLoading)}</p>;
     }
+    const lines = transcript.data;
     const edits = job.transcriptEdits ?? {};
+    const place = placeOf(lesson.id);
+    const following = combineChoice(draft.sections, lesson.id);
+    const next = following?.allowed ? lessonsOf(draft).find((item) => item.id === following.nextId) : undefined;
+    if (cutMode?.lessonId === lesson.id && (cutMode.kind === 'split' || next)) {
+      return cutEditor(lesson, cutMode.kind === 'move' ? next : undefined, place);
+    }
+    const section = draft.sections.find((item) => item.lessons.some((one) => one.id === lesson.id));
+    // One subsection more must still fit its section (switched-off ones count, as in Studio's check) and, as one
+    // section, all the kept ones too.
+    const full = (section?.lessons.length ?? 0) >= DRAFT_LIMITS.sectionLessons
+      || (draft.singleSection && kept.length >= DRAFT_LIMITS.sectionLessons);
+    // What stops both tools; a full section stops only the split.
+    let busy = '';
+    if (rewriting || asking) {
+      busy = intl.formatMessage(messages.rewriteBusy);
+    } else if (problem) {
+      // The draft goes with the request, so it must be one Studio would save.
+      busy = intl.formatMessage(problem);
+    }
+    const blocked = busy || (full ? intl.formatMessage(messages.sectionFull, { max: DRAFT_LIMITS.sectionLessons }) : '');
     return (
-      <ol className="recording-shape__transcript" ref={transcriptList}>
-        {transcript.data.slice(lesson.firstLine, lesson.lastLine + 1).map((line, at) => {
-          const index = lesson.firstLine + at;
-          const now = index === nowLine;
-          const time = clock(line.start);
-          const speaker = SPEAKERS[line.speaker];
-          const classes = [
-            'recording-shape__transcript-line',
-            line.text === null ? 'recording-shape__transcript-line--skipped' : '',
-            now ? 'recording-shape__transcript-line--now' : '',
-          ];
-          return (
-            <li key={index} className={classes.filter(Boolean).join(' ')} aria-current={now ? 'true' : undefined}>
-              {clean ? (
+      <>
+        {lesson.include && (
+          // The ways to edit the subsection with its transcript, as two cards under a heading: an icon, the tool's
+          // name and what it does. Each opens the transcript as a step of its own (cutEditor).
+          <div className="recording-shape__cut-tools" role="group" aria-labelledby={`recording-shape-${lesson.id}-tools`}>
+            <p id={`recording-shape-${lesson.id}-tools`} className="recording-shape__cut-tools-label">
+              {intl.formatMessage(messages.cutToolsLabel)}
+            </p>
+            <div className="recording-shape__cut-tool-list">
+              {[
+                {
+                  key: 'split' as const,
+                  icon: ContentCut,
+                  name: intl.formatMessage(messages.cutSplitButton),
+                  does: intl.formatMessage(messages.cutSplitDoes),
+                  disabled: Boolean(blocked),
+                },
+                ...(next ? [{
+                  key: 'move' as const,
+                  icon: SwapVert,
+                  name: intl.formatMessage(messages.cutMoveButton, { number: place + 1 }),
+                  does: intl.formatMessage(messages.cutMoveDoes, { number: place + 1 }),
+                  // Moving the line adds no subsection, so a full section doesn't stop it.
+                  disabled: Boolean(busy),
+                }] : []),
+              ].map((tool) => (
                 <button
+                  key={tool.key}
                   type="button"
-                  className={`recording-shape__transcript-time${now ? ' recording-shape__transcript-time--active' : ''}`}
-                  aria-label={intl.formatMessage(messages.playFrom, { time })}
-                  onClick={() => playLine(lesson, line)}
+                  className="recording-shape__cut-tool"
+                  disabled={tool.disabled}
+                  aria-label={tool.name}
+                  aria-describedby={`recording-shape-${lesson.id}-${tool.key}-does`}
+                  onClick={() => setCutMode({ lessonId: lesson.id, kind: tool.key, line: null })}
                 >
-                  <Icon src={PlayArrow} />
-                  {time}
+                  <Icon src={tool.icon} className="recording-shape__cut-tool-icon" />
+                  <span className="recording-shape__cut-tool-text">
+                    <span className="recording-shape__cut-tool-name">{tool.name}</span>
+                    <span id={`recording-shape-${lesson.id}-${tool.key}-does`} className="recording-shape__cut-tool-does">
+                      {tool.does}
+                    </span>
+                  </span>
                 </button>
-              ) : <span className="recording-shape__transcript-time">{time}</span>}
-              {line.text === null ? (
-                <span className="recording-shape__transcript-skipped">
-                  {intl.formatMessage(messages.transcriptPart, {
-                    speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
-                    duration: partLength(line),
-                  })}
-                </span>
-              ) : <span className="recording-shape__transcript-text" lang="bo">{edits[index] ?? line.text}</span>}
-            </li>
-          );
-        })}
-      </ol>
+              ))}
+            </div>
+            {blocked && <p className="recording-shape__cut-blocked">{blocked}</p>}
+          </div>
+        )}
+        <ol className="recording-shape__transcript" ref={transcriptList}>
+          {range(lesson.firstLine, lesson.lastLine).map((index) => {
+            const line = lines[index];
+            const now = index === nowLine;
+            const speaker = SPEAKERS[line.speaker];
+            const classes = [
+              'recording-shape__transcript-line',
+              line.text === null ? 'recording-shape__transcript-line--skipped' : '',
+              now ? 'recording-shape__transcript-line--now' : '',
+            ];
+            return (
+              <li key={index} className={classes.filter(Boolean).join(' ')} aria-current={now ? 'true' : undefined}>
+                {lineTime(lesson, line, index)}
+                {line.text === null ? (
+                  <span className="recording-shape__transcript-skipped">
+                    {intl.formatMessage(messages.transcriptPart, {
+                      speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
+                      duration: partLength(line),
+                    })}
+                  </span>
+                ) : <span className="recording-shape__transcript-text" lang="bo">{edits[index] ?? line.text}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      </>
     );
   };
 
@@ -977,13 +1359,31 @@ const ShapeCourseScreen = ({
   // which unit: Listen (the audio and the teacher's words), Key points (the main content, then the key points),
   // Check (the practice questions) and Reflect (the reflection questions). The main content is the draft's
   // `summary`: the lesson's teaching written out, not a summary of it.
+  const UNITS = ['listen', 'keypoints', 'check', 'reflect'];
   const lessonUnits = (lesson: DraftLesson) => {
     const unitId = (name: string) => `recording-shape-${lesson.id}-${name}`;
+    const ids = UNITS.map(unitId);
+    const allCollapsed = ids.every((id) => collapsedUnits.has(id));
     // What the course writer leaves out: a unit with nothing in it (blank key points and reflections don't count).
     const keyPointsEmpty = !lesson.summary.trim() && !lesson.keyPoints.some((point) => point.trim());
     const reflectEmpty = !lesson.reflection.some((question) => question.trim());
     return (
       <>
+        {/* All four units folded away, or all opened again, at once. */}
+        <div className="recording-shape__details-tools">
+          <button
+            type="button"
+            className="recording-shape__fold-all"
+            onClick={() => setCollapsedUnits((before) => {
+              const after = new Set(before);
+              ids.forEach((id) => (allCollapsed ? after.delete(id) : after.add(id)));
+              return after;
+            })}
+          >
+            {intl.formatMessage(allCollapsed ? messages.expandAllUnits : messages.collapseAllUnits)}
+            <Icon src={allCollapsed ? ExpandMore : ExpandLess} className="recording-shape__fold-all-icon" />
+          </button>
+        </div>
         {unitCard({
           id: unitId('listen'),
           number: 1,
@@ -992,19 +1392,41 @@ const ShapeCourseScreen = ({
           children: (
             <>
               {lessonPlayers(lesson)}
-              <Button
-                variant="link"
-                size="sm"
-                className="recording-shape__transcript-toggle"
-                aria-expanded={showTranscript}
-                onClick={() => {
-                  setWantTranscript(true);
-                  setShowTranscript(!showTranscript);
-                }}
-              >
-                {intl.formatMessage(showTranscript ? messages.hideTranscript : messages.showTranscript)}
-              </Button>
-              {showTranscript && transcriptPanel(lesson)}
+              {/* The transcript as a part of the unit of its own: a framed row saying what it is and what can be
+                  done in it, the whole row opening it (Show / Hide); open, the lines and the ways to cut below. */}
+              <div className={`recording-shape__transcript-box${showTranscript ? ' recording-shape__transcript-box--open' : ''}`}>
+                <button
+                  type="button"
+                  className="recording-shape__transcript-head"
+                  aria-expanded={showTranscript}
+                  aria-controls={`recording-shape-${lesson.id}-transcript`}
+                  aria-label={intl.formatMessage(showTranscript ? messages.hideTranscript : messages.showTranscript)}
+                  onClick={() => {
+                    setWantTranscript(true);
+                    setShowTranscript(!showTranscript);
+                    setCutMode(null);
+                  }}
+                >
+                  <Icon src={Subject} className="recording-shape__transcript-head-icon" />
+                  <span className="recording-shape__transcript-head-text">
+                    <span className="recording-shape__transcript-head-title">
+                      {intl.formatMessage(messages.transcriptTitle)}
+                    </span>
+                    <span className="recording-shape__transcript-head-note">
+                      {intl.formatMessage(lesson.include ? messages.transcriptNoteCut : messages.transcriptNote)}
+                    </span>
+                  </span>
+                  <span className="recording-shape__transcript-head-action" aria-hidden="true">
+                    {intl.formatMessage(showTranscript ? messages.transcriptHide : messages.transcriptShow)}
+                    <Icon src={showTranscript ? ExpandLess : ExpandMore} />
+                  </span>
+                </button>
+                {showTranscript && (
+                  <div id={`recording-shape-${lesson.id}-transcript`} className="recording-shape__transcript-body">
+                    {transcriptPanel(lesson)}
+                  </div>
+                )}
+              </div>
             </>
           ),
         })}
@@ -1087,125 +1509,6 @@ const ShapeCourseScreen = ({
   };
 
   // A lesson's ⋯ menu: moving it between sections (not while the recording is made one section), and Reset.
-  // Splitting a subsection: its lines the teacher says, from its transcript; the author picks the one the second part
-  // starts with (any but the first), and the lines show which part each goes to. Then Cancel or Split.
-  // ``place``: the subsection's number in its section, so the parts are named as they will be ("Subsection 3").
-  const splitPicker = (lesson: DraftLesson, place: number) => {
-    // Until there are lines to choose from (loading, the transcript missing, or only one line): one short line
-    // under the subsection saying so, with a way to close it.
-    const notice = (icon: ReactNode, text: string, alert = false) => (
-      <div className="recording-shape__split-notice" role={alert ? 'alert' : 'status'}>
-        {icon}
-        <span className="recording-shape__split-notice-text">{text}</span>
-        <IconButton
-          src={Close}
-          iconAs={Icon}
-          size="sm"
-          alt={intl.formatMessage(messages.resetCancel)}
-          onClick={() => setSplitPick(null)}
-        />
-      </div>
-    );
-    if (transcript.isError || !job.downloads?.transcriptJson) {
-      return notice(
-        <Icon src={ErrorIcon} className="recording-shape__split-notice-icon" />,
-        intl.formatMessage(messages.transcriptError),
-        true,
-      );
-    }
-    if (!transcript.data) {
-      return notice(
-        <Spinner animation="border" size="sm" className="recording-shape__combining-spinner" />,
-        intl.formatMessage(messages.splitLoading),
-      );
-    }
-    const edits = job.transcriptEdits ?? {};
-    const said = transcript.data
-      .map((line, index) => ({ ...line, index, said: (edits[String(index)] ?? line.text ?? '').trim() }))
-      .slice(lesson.firstLine, lesson.lastLine + 1)
-      .filter((line) => line.speaker === 'teacher' && line.said);
-    if (said.length < 2) {
-      return notice(
-        <Icon src={InfoOutline} className="recording-shape__split-notice-icon" />,
-        intl.formatMessage(messages.splitTooShort),
-      );
-    }
-    const body = (
-      <ol className="recording-shape__split-lines">
-        {said.map((line, at) => {
-          const chosen = line.index === splitLine;
-          const row = (
-            <>
-              <span className="recording-shape__split-time">{clock(line.start)}</span>
-              <span lang="bo" className="recording-shape__split-text">{line.said}</span>
-            </>
-          );
-          return (
-            <Fragment key={line.index}>
-              {/* Which subsection the lines go to: this one's number over them, and the cut over the chosen one. */}
-              {at === 0 && (
-              <li className="recording-shape__split-part" aria-hidden="true">
-                {intl.formatMessage(messages.splitFirstPart, { number: place })}
-              </li>
-              )}
-              {chosen && (
-              <li className="recording-shape__split-cut" aria-hidden="true">
-                <Icon src={ContentCut} className="recording-shape__split-cut-icon" />
-                <span>{intl.formatMessage(messages.splitStartsHere, { number: place + 1 })}</span>
-              </li>
-              )}
-              <li className={`recording-shape__split-line${chosen ? ' recording-shape__split-line--chosen' : ''}`}>
-                {/* The first line can't start the second part: nothing would be left for the first. */}
-                {at === 0 ? <div className="recording-shape__split-row">{row}</div> : (
-                  <button
-                    type="button"
-                    className="recording-shape__split-row"
-                    aria-pressed={chosen}
-                    aria-label={intl.formatMessage(messages.splitLine, { time: clock(line.start) })}
-                    onClick={() => setSplitLine(line.index)}
-                  >
-                    {row}
-                    <span className="recording-shape__split-hint" aria-hidden="true">
-                      {intl.formatMessage(messages.splitHere)}
-                    </span>
-                  </button>
-                )}
-              </li>
-            </Fragment>
-          );
-        })}
-      </ol>
-    );
-    return (
-      <div className="recording-shape__split" role="group" aria-labelledby={`recording-shape-${lesson.id}-split`}>
-        <div className="recording-shape__split-head">
-          <p id={`recording-shape-${lesson.id}-split`} className="recording-shape__split-title">
-            {intl.formatMessage(messages.splitPick, { number: place + 1 })}
-          </p>
-          <p className="recording-shape__split-note">{intl.formatMessage(messages.splitHelp, { current: place })}</p>
-        </div>
-        {body}
-        <div className="recording-shape__split-actions">
-          {splitLine !== null && (
-            <span className="recording-shape__split-confirm">{intl.formatMessage(messages.splitConfirm)}</span>
-          )}
-          <Button variant="tertiary" size="sm" onClick={() => setSplitPick(null)}>
-            {intl.formatMessage(messages.resetCancel)}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            iconBefore={ContentCut}
-            disabled={splitLine === null || asking}
-            onClick={() => { if (splitLine !== null) { askSplit(lesson.id, splitLine); } }}
-          >
-            {intl.formatMessage(messages.splitYes)}
-          </Button>
-        </div>
-      </div>
-    );
-  };
-
   const lessonMenu = (lesson: DraftLesson, suggestion: DraftLesson | undefined): MoreMenuItem[] => {
     const items: MoreMenuItem[] = [];
     const sectionFull = intl.formatMessage(messages.sectionFull, { max: DRAFT_LIMITS.sectionLessons });
@@ -1218,6 +1521,7 @@ const ShapeCourseScreen = ({
             ? intl.formatMessage(messages.startSectionDescription)
             : intl.formatMessage(messages.tooManySections, { max: DRAFT_LIMITS.sections }),
           icon: CallSplit,
+          flipIcon: true, // branching down: this subsection and the ones below
           disabled: !start.allowed,
           onClick: () => startSection(lesson.id),
         });
@@ -1256,38 +1560,11 @@ const ShapeCourseScreen = ({
         label: intl.formatMessage(messages.combineNext),
         description: reason || intl.formatMessage(messages.combineNextDescription),
         icon: CallMerge,
+        flipIcon: true, // joining down: with the subsection below
         disabled: Boolean(reason),
-        onClick: () => { setSplitPick(null); setConfirmCombine(lesson.id); },
+        onClick: () => setConfirmCombine(lesson.id),
       });
     }
-    // One subsection more must still fit its section (or, as one section, all the kept ones).
-    const section = draft.sections.find((item) => item.lessons.some((one) => one.id === lesson.id));
-    const full = draft.singleSection
-      ? kept.length >= DRAFT_LIMITS.sectionLessons
-      : (section?.lessons.length ?? 0) >= DRAFT_LIMITS.sectionLessons;
-    let splitReason = '';
-    if (rewriting || asking) {
-      splitReason = intl.formatMessage(messages.rewriteBusy);
-    } else if (!lesson.include) {
-      splitReason = intl.formatMessage(messages.splitKeptOnly);
-    } else if (full) {
-      splitReason = intl.formatMessage(messages.sectionFull, { max: DRAFT_LIMITS.sectionLessons });
-    } else if (problem) {
-      splitReason = intl.formatMessage(problem);
-    }
-    items.push({
-      label: intl.formatMessage(messages.splitLesson),
-      description: splitReason || intl.formatMessage(messages.splitLessonDescription),
-      icon: ContentCut,
-      disabled: Boolean(splitReason),
-      onClick: () => {
-        setConfirmCombine(null);
-        setSplitPick(lesson.id);
-        setSplitLine(null);
-        // The picker lists the subsection's transcript.
-        setWantTranscript(true);
-      },
-    });
     if (suggestion) {
       items.push({
         label: intl.formatMessage(messages.reset),
@@ -1315,7 +1592,7 @@ const ShapeCourseScreen = ({
       locked ? 'recording-shape__lesson--combining' : '',
     ];
     return (
-      <li key={lesson.id} className={classes.filter(Boolean).join(' ')}>
+      <li key={lesson.id} id={`recording-shape-lesson-${lesson.id}`} className={classes.filter(Boolean).join(' ')}>
         {/* As "Section 1" over a section: which subsection of the section this becomes. */}
         <span className="recording-shape__lesson-label" aria-hidden="true">
           {place === null
@@ -1396,10 +1673,11 @@ const ShapeCourseScreen = ({
         {locked && rewriting?.[0] === lesson.id && (
           <div className="recording-shape__combining" role="status">
             <Spinner animation="border" size="sm" className="recording-shape__combining-spinner" />
-            {intl.formatMessage(request?.kind === 'split' ? messages.splitting : messages.combining)}
+            {intl.formatMessage({
+              combine: messages.combining, split: messages.splitting, move: messages.moving,
+            }[request?.kind ?? 'combine'])}
           </div>
         )}
-        {splitPick === lesson.id && !rewriting && splitPicker(lesson, place ?? 1)}
         {confirmCombine === lesson.id && nextLesson && !rewriting && (
           // As "Reset to suggestion": under the row, Cancel, then the button that goes ahead.
           <div className="recording-shape__confirm" role="group">
@@ -1434,6 +1712,15 @@ const ShapeCourseScreen = ({
                 {intl.formatMessage(messages.rewriteTryAgain)}
               </Button>
             )}
+            {rewriteError.kind === 'move' && rewriteError.line != null && nextLesson?.id === rewriteError.lessons[1] && (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => askMove(lesson.id, nextLesson.id, rewriteError.line as number)}
+              >
+                {intl.formatMessage(messages.rewriteTryAgain)}
+              </Button>
+            )}
             <IconButton
               src={Close}
               iconAs={Icon}
@@ -1449,6 +1736,82 @@ const ShapeCourseScreen = ({
           </div>
         )}
       </li>
+    );
+  };
+
+  // The course outline, beside the screen under the steps: each section (its number in the course, or that it is
+  // not added) and its subsections (their number in the section), switched-off ones greyed, a mark on any with a
+  // problem or being written again, the open one marked. A section brings it into view; a subsection opens it too.
+  const openFromOutline = (lessonId: string) => {
+    if (open !== lessonId) {
+      if (playing && playing.lesson !== lessonId) { player.current?.pause(); }
+      setOpen(lessonId);
+      setWantTranscript(true);
+    }
+    setJumpTo(`recording-shape-lesson-${lessonId}`);
+  };
+  const outline = () => {
+    let number = existing;
+    return (
+      <nav className="recording-outline" aria-label={intl.formatMessage(messages.outlineLabel)}>
+        <p className="recording-outline__title">{intl.formatMessage(messages.outlineTitle)}</p>
+        <ol className="recording-outline__sections">
+          {sections.map((section) => {
+            const added = section.lessons.some((lesson) => lesson.include);
+            if (added) { number += 1; }
+            let place = 0;
+            return (
+              <li key={section.id} className="recording-outline__section">
+                <button
+                  type="button"
+                  className={`recording-outline__section-button${added ? '' : ' recording-outline__section-button--off'}`}
+                  onClick={() => setJumpTo(`recording-shape-section-${section.id}`)}
+                >
+                  <span className="recording-outline__section-label">
+                    {intl.formatMessage(added ? messages.sectionLabel : messages.outlineNotAdded, { number })}
+                    {!section.title.trim() && <Icon src={ErrorIcon} className="recording-outline__problem" />}
+                  </span>
+                  <span className="recording-outline__name" lang="bo">
+                    {section.title.trim() || intl.formatMessage(messages.outlineNoTitle)}
+                  </span>
+                </button>
+                <ol className="recording-outline__lessons">
+                  {section.lessons.map((lesson) => {
+                    if (lesson.include) { place += 1; }
+                    const isOpen = open === lesson.id;
+                    const classes = [
+                      'recording-outline__lesson',
+                      lesson.include ? '' : 'recording-outline__lesson--off',
+                      isOpen ? 'recording-outline__lesson--open' : '',
+                    ];
+                    return (
+                      <li key={lesson.id}>
+                        <button
+                          type="button"
+                          className={classes.filter(Boolean).join(' ')}
+                          aria-current={isOpen ? 'true' : undefined}
+                          onClick={() => openFromOutline(lesson.id)}
+                        >
+                          <span className="recording-outline__number">{lesson.include ? place : '–'}</span>
+                          <span className="recording-outline__name" lang="bo">
+                            {lesson.title.trim() || intl.formatMessage(messages.outlineNoTitle)}
+                          </span>
+                          {rewriting?.includes(lesson.id) && (
+                            <Spinner animation="border" size="sm" className="recording-outline__busy" />
+                          )}
+                          {!rewriting?.includes(lesson.id) && lessonProblem(lesson) && (
+                            <Icon src={ErrorIcon} className="recording-outline__problem" />
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
     );
   };
 
@@ -1475,13 +1838,13 @@ const ShapeCourseScreen = ({
         </p>
       </header>
 
-      {clean && (
+      {audioSrc && (
         // Heard a lesson at a time, from its play button or a transcript line's time; no controls of its own.
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <audio
           ref={player}
           preload="none"
-          src={clean}
+          src={audioSrc}
           hidden
           onTimeUpdate={(event) => {
             follow();
@@ -1540,7 +1903,7 @@ const ShapeCourseScreen = ({
           if (added) { sectionNumber += 1; }
           let place = 0;
           return (
-            <div key={section.id} className="recording-shape__section">
+            <div key={section.id} id={`recording-shape-section-${section.id}`} className="recording-shape__section">
               <Form.Group controlId={`recording-shape-${section.id}`} className="recording-shape__section-head">
                 <div className="recording-shape__section-top">
                   <Form.Label className={`recording-shape__section-label${added ? '' : ' recording-shape__section-label--off'}`}>
@@ -1613,21 +1976,25 @@ const ShapeCourseScreen = ({
             {saveText}
           </span>
         </div>
-        <Form.Checkbox
-          checked={approved}
-          disabled={building}
-          className="recording-shape__approved"
-          onChange={(event: ChangeEvent<HTMLInputElement>) => { setApproved(event.target.checked); setBuildError(''); }}
-        >
-          {intl.formatMessage(messages.approved)}
-        </Form.Checkbox>
-        {buildError && <Alert variant="danger" className="recording-shape__alert">{buildError}</Alert>}
+        {/* One slim row: what is kept and whether it is saved at the left; the review tick and the button at the
+            right; a problem creating it under both. */}
         <div className="recording-shape__actions">
-          <Button variant="primary" onClick={build} disabled={building}>
+          <Form.Checkbox
+            checked={approved}
+            disabled={building}
+            className="recording-shape__approved"
+            onChange={(event: ChangeEvent<HTMLInputElement>) => { setApproved(event.target.checked); setBuildError(''); }}
+          >
+            {intl.formatMessage(messages.approved)}
+          </Form.Checkbox>
+          <Button variant="primary" size="sm" className="recording-shape__create" onClick={build} disabled={building}>
             {intl.formatMessage(building ? messages.creating : messages.create)}
           </Button>
         </div>
+        {buildError && <Alert variant="danger" className="recording-shape__alert">{buildError}</Alert>}
       </div>
+
+      {aside && createPortal(outline(), aside)}
 
       {/* After regrouping the sections: what was done, and a way back. */}
       <Toast

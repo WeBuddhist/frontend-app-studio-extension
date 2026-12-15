@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
   Alert, Container, Icon, Spinner,
@@ -20,6 +20,7 @@ import type { RecordingChoice } from './start-over/StartOverScreen';
 import startOverMessages from './start-over/messages';
 import CourseReadyScreen from './course-ready/CourseReadyScreen';
 import ShapeCourseScreen from './shape-course/ShapeCourseScreen';
+import type { SaveHandoff } from './shape-course/ShapeCourseScreen';
 import {
   FREE_STATUSES, RUNNING_STATUSES, currentStep, stepsFor,
 } from './steps';
@@ -29,6 +30,8 @@ import ToolSteps from './ToolSteps';
 import UploadScreen from './upload/UploadScreen';
 
 const POLL_MILLISECONDS = 5000;
+/** Under the steps: where a screen puts what goes beside it (ShapeCourseScreen's outline). */
+export const ASIDE_ID = 'course-from-recording-aside';
 // While SherabAI writes subsections again (combined or split): a little more often, as the author is waiting.
 const COMBINE_POLL_MILLISECONDS = 3000;
 
@@ -73,6 +76,12 @@ const CourseFromRecordingPage = () => {
     queryClient.cancelQueries({ queryKey: jobKey });
     queryClient.setQueryData<LatestJob>(jobKey, update);
   };
+  // The shaping screen's save still under way when it last closed (e.g. for Start over), for the next one to wait for.
+  const shapeHandoff = useRef<{ jobId: string; ended: Promise<SaveHandoff> } | null>(null);
+  // Changes from the shaping screen, only into the same job: by the time they come, the page may hold a newer one.
+  const updateShapedJob = (jobId: string, change: (job: Job) => Partial<Job>) => updateLatest((latest) => (
+    latest?.job?.id === jobId ? { ...latest, job: { ...latest.job, ...change(latest.job) } } : latest
+  ));
   const showJob = (job: Job) => {
     setConfirmStartOver(null);
     setAddingAnother(false);
@@ -151,9 +160,16 @@ const CourseFromRecordingPage = () => {
         onBuilt={showJob}
         onRewriteAsked={showJob}
         // Only into the same job: by the time the screen closes, the page may hold a newer one.
-        onDraftChange={(courseDraft, draftRevision) => updateLatest((latest) => (
-          latest?.job?.id === job.id ? { ...latest, job: { ...latest.job, courseDraft, draftRevision } } : latest
+        onDraftChange={(courseDraft, draftRevision, ended) => {
+          updateShapedJob(job.id, () => ({ courseDraft, draftRevision }));
+          shapeHandoff.current = { jobId: job.id, ended };
+          // Once its last save is done, the revision it reached.
+          ended.then(({ revision }) => updateShapedJob(job.id, () => ({ draftRevision: revision })));
+        }}
+        onRewriteApplied={(requestId) => updateShapedJob(job.id, (shaped) => (
+          shaped.lessonRewrite?.id === requestId ? { lessonRewrite: { ...shaped.lessonRewrite, state: 'applied' } } : {}
         ))}
+        handoff={shapeHandoff.current?.jobId === job.id ? shapeHandoff.current.ended : null}
       />
     );
   } else if (job.status === 'course_ready') {
@@ -199,10 +215,14 @@ const CourseFromRecordingPage = () => {
       </header>
       <div className="course-from-recording__body">
         {loaded && (
-          <ToolSteps
-            steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
-            current={showUpload ? 'upload' : currentStep(job)}
-          />
+          // The steps, and under them a place a screen can fill (the course outline, on Shape course).
+          <div className="course-from-recording__aside">
+            <ToolSteps
+              steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
+              current={showUpload ? 'upload' : currentStep(job)}
+            />
+            <div id={ASIDE_ID} className="course-from-recording__aside-slot" />
+          </div>
         )}
         <div className="course-from-recording__screen">{content}</div>
       </div>

@@ -26,6 +26,36 @@ const messages = defineMessages({
     defaultMessage: 'Subsection · not added',
     description: 'Label above the title of a subsection that is switched off.',
   },
+  collapseAllUnits: {
+    id: 'studio-extension.courseFromRecording.shape.collapseAllUnits',
+    defaultMessage: 'Collapse all',
+    description: 'Link over an open subsection’s units: fold them all away, so only their headers show.',
+  },
+  expandAllUnits: {
+    id: 'studio-extension.courseFromRecording.shape.expandAllUnits',
+    defaultMessage: 'Expand all',
+    description: 'Link over an open subsection’s units, when all are folded away: open them all again.',
+  },
+  outlineLabel: {
+    id: 'studio-extension.courseFromRecording.shape.outlineLabel',
+    defaultMessage: 'Course outline',
+    description: 'For screen readers: the outline of the sections and subsections beside the screen.',
+  },
+  outlineTitle: {
+    id: 'studio-extension.courseFromRecording.shape.outlineTitle',
+    defaultMessage: 'Outline',
+    description: 'Heading of the outline of the sections and subsections beside the screen.',
+  },
+  outlineNotAdded: {
+    id: 'studio-extension.courseFromRecording.shape.outlineNotAdded',
+    defaultMessage: 'Not added',
+    description: 'In the outline, instead of "Section N": a section with no subsection kept.',
+  },
+  outlineNoTitle: {
+    id: 'studio-extension.courseFromRecording.shape.outlineNoTitle',
+    defaultMessage: 'No title yet',
+    description: 'In the outline: a section or subsection whose title is empty.',
+  },
   unitLabel: {
     id: 'studio-extension.courseFromRecording.shape.unitLabel',
     defaultMessage: 'Unit {number}',
@@ -171,75 +201,135 @@ const messages = defineMessages({
     defaultMessage: 'SherabAI combined the two subsections.',
     description: 'Notice once two subsections are combined into one, with Undo.',
   },
-  splitLesson: {
-    id: 'studio-extension.courseFromRecording.shape.splitLesson',
-    defaultMessage: 'Split this subsection',
-    description: 'Menu item: SherabAI writes this subsection again as two.',
-  },
-  splitLessonDescription: {
-    id: 'studio-extension.courseFromRecording.shape.splitLessonDescription',
-    defaultMessage: 'SherabAI writes it again as two subsections',
-    description: 'Under "Split this subsection" in the menu.',
-  },
-  splitKeptOnly: {
-    id: 'studio-extension.courseFromRecording.shape.splitKeptOnly',
-    defaultMessage: 'Switch the subsection on to split it.',
-    description: 'Why "Split this subsection" can’t be chosen: it is switched off.',
-  },
-  splitPick: {
-    id: 'studio-extension.courseFromRecording.shape.splitPick',
-    defaultMessage: 'Where should subsection {number} start?',
-    description: 'Heading over the subsection’s lines, when splitting it: the new subsection the second part becomes.',
-  },
-  splitHelp: {
-    id: 'studio-extension.courseFromRecording.shape.splitHelp',
-    defaultMessage: 'Choose its first line. The lines above it stay in subsection {current}.',
-    description: 'Under the heading, when splitting a subsection.',
-  },
-  splitHere: {
-    id: 'studio-extension.courseFromRecording.shape.splitHere',
-    defaultMessage: 'Start here',
-    description: 'Shown on a line that is pointed at, when splitting a subsection.',
-  },
-  splitLine: {
-    id: 'studio-extension.courseFromRecording.shape.splitLine',
-    defaultMessage: 'Start the second part here: {time}',
-    description: 'For screen readers, on each line that can start the second part.',
-  },
-  splitStartsHere: {
-    id: 'studio-extension.courseFromRecording.shape.splitStartsHere',
-    defaultMessage: 'Subsection {number} starts here',
-    description: 'Beside the line chosen to start the second part: the subsection it becomes in its section.',
-  },
-  splitFirstPart: {
-    id: 'studio-extension.courseFromRecording.shape.splitFirstPart',
-    defaultMessage: 'Subsection {number}',
-    description: 'Beside the first line once the second part’s line is chosen: the subsection the first part stays.',
-  },
-  splitTooShort: {
-    id: 'studio-extension.courseFromRecording.shape.splitTooShort',
-    defaultMessage: 'This subsection can’t be split: the teacher says only one line in it.',
-    description: 'When a subsection has only one line the teacher says.',
-  },
-  splitLoading: {
-    id: 'studio-extension.courseFromRecording.shape.splitLoading',
-    defaultMessage: 'Loading the transcript…',
-    description: 'While the transcript loads, to split a subsection.',
-  },
-  splitConfirm: {
-    id: 'studio-extension.courseFromRecording.shape.splitConfirm',
-    defaultMessage: 'SherabAI will write both subsections again from their own lines. Changes you made to this one will be replaced.',
-    description: 'Shown once the line is chosen, before SherabAI splits the subsection.',
-  },
-  splitYes: {
-    id: 'studio-extension.courseFromRecording.shape.splitYes',
-    defaultMessage: 'Split',
-    description: 'Button: SherabAI splits the subsection in two.',
-  },
   splitting: {
     id: 'studio-extension.courseFromRecording.shape.splitting',
     defaultMessage: 'SherabAI is writing this subsection again as two. You can keep working on the rest.',
     description: 'Shown on a subsection while SherabAI splits it.',
+  },
+  moving: {
+    id: 'studio-extension.courseFromRecording.shape.moving',
+    defaultMessage: 'SherabAI is writing these two subsections again from their new lines. You can keep working on the rest.',
+    description: 'Shown on two subsections while SherabAI writes them again with the line between them moved.',
+  },
+  regroupedMoveLine: {
+    id: 'studio-extension.courseFromRecording.shape.regroupedMoveLine',
+    defaultMessage: 'SherabAI moved the line between the two subsections.',
+    description: 'Notice once the line between two subsections is moved, with Undo.',
+  },
+  transcriptTitle: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptTitle',
+    defaultMessage: 'Transcript',
+    description: 'The name of the transcript row in the Listen unit.',
+  },
+  transcriptNoteCut: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptNoteCut',
+    defaultMessage: 'What the teacher says, line by line. Split this subsection or change where the next one starts from here.',
+    description: 'Under "Transcript" in the Listen unit, for a subsection that is kept.',
+  },
+  transcriptNote: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptNote',
+    defaultMessage: 'What the teacher says, line by line.',
+    description: 'Under "Transcript" in the Listen unit, for a subsection that is switched off.',
+  },
+  transcriptShow: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptShow',
+    defaultMessage: 'Show',
+    description: 'At the end of the transcript row, while it is closed.',
+  },
+  transcriptHide: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptHide',
+    defaultMessage: 'Hide',
+    description: 'At the end of the transcript row, while it is open.',
+  },
+  cutToolsLabel: {
+    id: 'studio-extension.courseFromRecording.shape.cutToolsLabel',
+    defaultMessage: 'Edit with the transcript',
+    description: 'Heading over the tools that edit a subsection with its transcript.',
+  },
+  cutSplitButton: {
+    id: 'studio-extension.courseFromRecording.shape.cutSplitButton',
+    defaultMessage: 'Split this subsection',
+    description: 'Button over the transcript: choose a line to split the subsection at.',
+  },
+  cutSplitDoes: {
+    id: 'studio-extension.courseFromRecording.shape.cutSplitDoes',
+    defaultMessage: 'Cut it in two at a line you choose',
+    description: 'Under "Split this subsection": what it does.',
+  },
+  cutMoveDoes: {
+    id: 'studio-extension.courseFromRecording.shape.cutMoveDoes',
+    defaultMessage: 'Move lines between this subsection and subsection {number}',
+    description: 'Under "Change where subsection N starts": what it does.',
+  },
+  cutMoveButton: {
+    id: 'studio-extension.courseFromRecording.shape.cutMoveButton',
+    defaultMessage: 'Change where subsection {number} starts',
+    description: 'Button over the transcript: choose the line the next subsection starts with.',
+  },
+  cutSplitTitle: {
+    id: 'studio-extension.courseFromRecording.shape.cutSplitTitle',
+    defaultMessage: 'Split subsection {current} in two',
+    description: 'Heading over the transcript, when splitting the subsection.',
+  },
+  cutSplitHelp: {
+    id: 'studio-extension.courseFromRecording.shape.cutSplitHelp',
+    defaultMessage: 'Choose the line the new subsection {number} starts with. The lines above it stay in subsection {current}.',
+    description: 'Under the heading, when splitting a subsection.',
+  },
+  cutMoveTitle: {
+    id: 'studio-extension.courseFromRecording.shape.cutMoveTitle',
+    defaultMessage: 'Change where subsection {number} starts',
+    description: 'Heading over the transcripts of two subsections, when moving the line between them.',
+  },
+  cutMoveHelp: {
+    id: 'studio-extension.courseFromRecording.shape.cutMoveHelp',
+    defaultMessage: 'Choose the line subsection {number} starts with. The lines above it go to subsection {current}.',
+    description: 'Under the heading, when moving the line between two subsections.',
+  },
+  cutPart: {
+    id: 'studio-extension.courseFromRecording.shape.cutPart',
+    defaultMessage: 'Subsection {number}',
+    description: 'Over the first lines, when cutting a subsection.',
+  },
+  cutStartsHere: {
+    id: 'studio-extension.courseFromRecording.shape.cutStartsHere',
+    defaultMessage: 'Subsection {number} starts here',
+    description: 'Over the line the next subsection starts with, when cutting.',
+  },
+  cutStartsNow: {
+    id: 'studio-extension.courseFromRecording.shape.cutStartsNow',
+    defaultMessage: 'Starts here now',
+    description: 'On the line the next subsection starts with now, when changing where it starts.',
+  },
+  cutNewStart: {
+    id: 'studio-extension.courseFromRecording.shape.cutNewStart',
+    defaultMessage: 'New start',
+    description: 'On the line chosen for the next subsection to start with, when cutting.',
+  },
+  cutStartHere: {
+    id: 'studio-extension.courseFromRecording.shape.cutStartHere',
+    defaultMessage: 'Start here',
+    description: 'Shown on a line that is pointed at, when cutting a subsection.',
+  },
+  cutLine: {
+    id: 'studio-extension.courseFromRecording.shape.cutLine',
+    defaultMessage: 'Start subsection {number} here: {time}',
+    description: 'For screen readers: a line that can start the next subsection.',
+  },
+  cutSummary: {
+    id: 'studio-extension.courseFromRecording.shape.cutSummary',
+    defaultMessage: 'Subsection {current}: {first} · Subsection {number}: {second}. SherabAI writes both again; changes you made to them will be replaced.',
+    description: 'Once the line is chosen: the two lengths, and what happens.',
+  },
+  cutSplitYes: {
+    id: 'studio-extension.courseFromRecording.shape.cutSplitYes',
+    defaultMessage: 'Split',
+    description: 'Button: SherabAI splits the subsection in two at the line chosen.',
+  },
+  cutMoveYes: {
+    id: 'studio-extension.courseFromRecording.shape.cutMoveYes',
+    defaultMessage: 'Move the line',
+    description: 'Button: SherabAI writes the two subsections again with the line between them moved.',
   },
   regroupedSplit: {
     id: 'studio-extension.courseFromRecording.shape.regroupedSplit',
@@ -615,6 +705,11 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.shape.resetCancel',
     defaultMessage: 'Cancel',
     description: 'Keeps the subsection as it is.',
+  },
+  pauseAt: {
+    id: 'studio-extension.courseFromRecording.shape.pauseAt',
+    defaultMessage: 'Pause, playing from {time}',
+    description: 'Accessible name of the time of a transcript line while it is being heard: pauses the recording.',
   },
   playFrom: {
     id: 'studio-extension.courseFromRecording.shape.playFrom',

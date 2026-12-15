@@ -100,18 +100,18 @@ export interface CourseContext {
 
 /**
  * The author's latest request for subsections to be written again by SherabAI: two neighbouring ones combined into
- * one, or one split in two. "writing" while the service writes (the ones it replaces stay as they are meanwhile),
- * "done" once written (``result``, for the page to put in their place), "applied" once that is in the saved draft,
- * or "failed" (``error``).
+ * one, one split in two, or two with the line between them moved. "writing" while the service writes (the ones it
+ * replaces stay as they are meanwhile), "done" once written (``result``, for the page to put in their place),
+ * "applied" once the page has them, or "failed" (``error``).
  */
 export interface LessonRewrite {
   id: string;
-  kind: 'combine' | 'split';
+  kind: 'combine' | 'split' | 'move';
   /** The subsections it replaces, in order. */
   lessons: string[];
   /** Those subsections as they were when the author asked. */
   originals: DraftLesson[];
-  /** For a split: the transcript line the second part starts with. */
+  /** For a split or a move: the transcript line the second subsection starts with. */
   line?: number | null;
   state: 'writing' | 'done' | 'applied' | 'failed';
   error: string;
@@ -153,6 +153,11 @@ export interface Job {
   courseContext?: CourseContext;
   /** Subsections being written again (combined or split), or the last ones; null when none ever were. */
   lessonRewrite?: LessonRewrite | null;
+  /** What SherabAI wrote for the subsections it wrote again (combined, split or moved), to reset one to. */
+  rewrittenTexts?: {
+    id: string;
+    text: Pick<DraftLesson, 'title' | 'summary' | 'keyPoints' | 'mcq' | 'reflection'>;
+  }[];
   /** Which save of the draft this is; the page sends it with its next change, so an older copy can't overwrite. */
   draftRevision?: number;
   created: string;
@@ -357,6 +362,27 @@ export async function splitLesson(
   revision?: number,
 ): Promise<Job> {
   const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/split/`, {
+    lesson,
+    line,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/**
+ * Ask SherabAI to write a subsection and the next one again with the line between them moved, so the next starts at
+ * transcript line ``line``. ``draft`` is the author's latest, saved with the request. Returns the job, whose
+ * ``lessonRewrite`` is "writing".
+ */
+export async function moveLine(
+  jobId: string,
+  lesson: string,
+  line: number,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/move-line/`, {
     lesson,
     line,
     course_draft: snakeCaseObject(draft),
