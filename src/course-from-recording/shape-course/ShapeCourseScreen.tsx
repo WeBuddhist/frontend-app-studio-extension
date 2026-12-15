@@ -1691,6 +1691,8 @@ const ShapeCourseScreen = ({
               variant="primary"
               size="sm"
               iconBefore={CallMerge}
+              // Joining down, as in the ⋯ menu: with the subsection below.
+              className="recording-shape__icon-down"
               disabled={asking}
               onClick={() => askCombine(lesson.id, nextLesson.id)}
             >
