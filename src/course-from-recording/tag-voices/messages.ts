@@ -86,6 +86,11 @@ const messages = defineMessages({
     defaultMessage: 'Not written down',
     description: 'Under the other choices: this voice is not transcribed.',
   },
+  matchedToPrayers: {
+    id: 'studio-extension.courseFromRecording.tagVoices.matchedToPrayers',
+    defaultMessage: 'Written down and matched to your prayer texts',
+    description: 'Under the chanting choice, when the author uploaded prayer texts: the chanting is transcribed and matched.',
+  },
   labelTeacher: {
     id: 'studio-extension.courseFromRecording.tagVoices.labelTeacher',
     defaultMessage: 'Teacher',

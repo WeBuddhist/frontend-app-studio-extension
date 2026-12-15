@@ -58,7 +58,10 @@ const isTransient = (error: unknown) => {
 type Message = typeof messages.title;
 type SaveState = 'saved' | 'saving' | 'failed';
 type ListField = 'keyPoints' | 'reflection';
-/** What is playing: one of a lesson's recordings ('bo', 'translator', 'whole') or one transcript line ('line'). */
+/**
+ * What is playing: one of a lesson's recordings ('recitation', 'bo', 'translator', 'whole') or one transcript line
+ * ('line').
+ */
 type Playing = { lesson: string, track: string };
 const keyOf = ({ lesson, track }: Playing) => `${lesson}:${track}`;
 
@@ -1328,8 +1331,9 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // The lesson's recordings as the course will have them: the teacher's Tibetan and the translator's part, each on
-  // its own (worked out from who speaks when in the transcript). Without the transcript, the lesson as recorded.
+  // The lesson's recordings as the course will have them: the chanting and prayers, the teacher's Tibetan and the
+  // translator's part, each on its own (worked out from who speaks when in the transcript). Without the transcript,
+  // the lesson as recorded.
   const lessonPlayers = (lesson: DraftLesson) => {
     if (!clean) { return null; }
     if (!transcript.data && !transcript.isError && job.downloads?.transcriptJson) {
@@ -1338,6 +1342,12 @@ const ShapeCourseScreen = ({
     const tracks = transcript.data ? lessonTracks(transcript.data, lesson) : null;
     const rows = tracks
       ? [
+        tracks.recitation && trackRow(
+          lesson,
+          'recitation',
+          intl.formatMessage(messages.trackRecitation),
+          tracks.recitation,
+        ),
         tracks.bo && trackRow(lesson, 'bo', intl.formatMessage(messages.trackTeacher), tracks.bo),
         tracks.translator && trackRow(
           lesson,
@@ -1347,9 +1357,18 @@ const ShapeCourseScreen = ({
         ),
       ]
       : [trackRow(lesson, 'whole', intl.formatMessage(messages.trackWhole), [{ start: lesson.start, end: lesson.end }])];
+    // The prayers the course will show with the chanting: those the chanting in the lesson matched well.
+    const prayerNames = transcript.data ? [...new Set(transcript.data
+      .filter((line) => line.prayer && !line.prayer.weak && line.start >= lesson.start && line.start < lesson.end)
+      .map((line) => line.prayer!.name))] : [];
     return (
       <div className="recording-shape__tracks">
         <ul className="recording-shape__track-list">{rows}</ul>
+        {prayerNames.length > 0 && (
+          <p className="recording-shape__unit-note recording-shape__prayers-note">
+            {intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') })}
+          </p>
+        )}
         <p className="recording-shape__unit-note">{intl.formatMessage(messages.tracksNote)}</p>
       </div>
     );

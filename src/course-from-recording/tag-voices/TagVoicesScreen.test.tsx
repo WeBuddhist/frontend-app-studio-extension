@@ -1,7 +1,7 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  render, screen, waitFor, within,
+  cleanup, render, screen, waitFor, within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -226,6 +226,21 @@ it('says what each choice means, and shows the answer once chosen', async () => 
   await user.click(within(menu).getByRole('button', { name: /^Translator/ }));
   expect(whoToggle('Voice 1').textContent).toBe('Translator');
   expect(whoToggle('Voice 1').className).toContain('--chosen');
+});
+
+it('says chanting is matched to the prayer texts when there are any', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+  await user.click(whoToggle('Voice 1'));
+  let menu = whoToggle('Voice 1').parentElement as HTMLElement;
+  expect(within(menu).getByRole('button', { name: /^Chanting/ }).textContent).toContain(text(messages.notWrittenDown));
+  cleanup();
+
+  renderScreen({ ...job, prayerTexts: [{ id: 'p1', name: 'Heart Sutra' }] });
+  await user.click(whoToggle('Voice 1'));
+  menu = whoToggle('Voice 1').parentElement as HTMLElement;
+  expect(within(menu).getByRole('button', { name: /^Chanting/ }).textContent)
+    .toContain(text(messages.matchedToPrayers));
 });
 
 it('draws the waveform inside each part, quiet where no one speaks', async () => {

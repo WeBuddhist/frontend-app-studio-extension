@@ -33,6 +33,11 @@ export const formatLimit = (megabytes: number): string => (
   megabytes % 1024 === 0 ? `${megabytes / 1024} GB` : `${megabytes} MB`
 );
 
+/** A small file's size for people: '12 KB', or '1.5 MB' from a megabyte. */
+export const formatSmallSize = (bytes: number): string => (
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+);
+
 export const formatSize = (bytes: number): string => (
   bytes >= 1024 * 1024 * 1024
     ? `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`

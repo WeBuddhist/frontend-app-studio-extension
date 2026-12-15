@@ -290,7 +290,7 @@ describe('starting over', () => {
 
     expect(mockedApi.reuseRecording).toHaveBeenCalledWith('job-1', expect.objectContaining({
       teacher: 'Geshe Tenzin', multipleSpeakers: false, teacherLanguage: 'bo', year: 2024,
-    }));
+    }), undefined); // no prayer texts with one speaker
     expect(await screen.findByRole('heading', { name: progressMessages.queuedTitle.defaultMessage })).not.toBeNull();
   });
 

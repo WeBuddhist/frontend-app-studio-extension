@@ -109,7 +109,7 @@ const messages = defineMessages({
   stageCutAudio: {
     id: 'studio-extension.courseFromRecording.progress.stageCutAudio',
     defaultMessage: 'Cutting each subsection’s audio',
-    description: 'Part of building the course: the Tibetan and translator tracks of each subsection.',
+    description: 'Part of building the course: the chanting, Tibetan and translator tracks of each subsection.',
   },
   stageWriteCourse: {
     id: 'studio-extension.courseFromRecording.progress.stageWriteCourse',

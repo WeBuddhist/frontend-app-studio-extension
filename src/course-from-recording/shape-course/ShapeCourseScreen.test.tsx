@@ -999,6 +999,69 @@ describe('listening to a lesson’s recordings', () => {
     expect(audio.getAttribute('src')).toBe(`${CLEAN_URL}?again`);
   });
 
+  it('plays the chanting and prayers on their own, before the teacher', async () => {
+    // Prayers open the lesson; the teacher starts at 620.
+    const chanted = [
+      {
+        start: 600, end: 620, speaker: 'chanting', text: null, warnings: [],
+      },
+      ...LINES.map((line, index) => (index === 0 ? { ...line, start: 620 } : line)),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+
+    const prayers = await within(page).findByRole('button', { name: 'Play “Chanting and prayers”, 0:00 of 0:20' });
+    expect(within(page).getAllByRole('button', { name: /^Play “/ })[0]).toBe(prayers); // the first row
+    // The teacher's track no longer has the prayers: 10 s and 40 s, with the cut's short silence.
+    expect(within(page).getByRole('button', { name: 'Play “Teacher, in Tibetan”, 0:00 of 0:51' })).not.toBeNull();
+
+    await user.click(prayers);
+    expect((document.querySelector('audio') as HTMLAudioElement).currentTime).toBe(600);
+  });
+
+  it('names the prayers shown with the chanting, good matches only', async () => {
+    const chanted = [
+      {
+        start: 600,
+        end: 610,
+        speaker: 'chanting',
+        text: 'ཀ།',
+        warnings: [],
+        prayer: {
+          name: 'Refuge', text: 'སངས་རྒྱས།', score: 0.9, weak: false,
+        },
+      },
+      {
+        start: 610,
+        end: 620,
+        speaker: 'chanting',
+        text: 'ཁ།',
+        warnings: ['prayer: weak match'],
+        prayer: {
+          name: 'Dedication', text: 'བསྔོ།', score: 0.4, weak: true,
+        },
+      },
+      ...LINES.map((line, index) => (index === 0 ? { ...line, start: 620 } : line)),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+
+    expect(await within(page).findByText('Prayers shown with the chanting: Refuge')).not.toBeNull();
+  });
+
+  it('has no chanting row when no one chants', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+    await within(page).findByRole('button', { name: /^Play “Teacher, in Tibetan”/ });
+    expect(within(page).queryByRole('button', { name: /^Play “Chanting and prayers”/ })).toBeNull();
+    expect(within(page).queryByText(/^Prayers shown with the chanting/)).toBeNull();
+  });
+
   it('plays the lesson as recorded when the voices can’t be told apart', async () => {
     const user = userEvent.setup();
     renderScreen(listening({ clean: CLEAN_URL }));

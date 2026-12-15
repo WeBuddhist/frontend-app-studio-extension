@@ -426,15 +426,25 @@ const messages = defineMessages({
     defaultMessage: 'Reflect',
     description: 'Name of the fourth unit of a subsection in the course (the reflection questions), under its “Unit 4” label.',
   },
+  trackRecitation: {
+    id: 'studio-extension.courseFromRecording.shape.trackRecitation',
+    defaultMessage: 'Chanting and prayers',
+    description: 'One of a subsection’s recordings on its Listen page: the chanting and prayers, shown first.',
+  },
+  prayersNote: {
+    id: 'studio-extension.courseFromRecording.shape.prayersNote',
+    defaultMessage: 'Prayers shown with the chanting: {names}',
+    description: 'Under a subsection’s recordings: the prayer texts its chanting matched, shown in the course.',
+  },
   trackTeacher: {
     id: 'studio-extension.courseFromRecording.shape.trackTeacher',
     defaultMessage: 'Teacher, in Tibetan',
-    description: 'One of a subsection’s two recordings on its Listen page: the teacher’s parts (and any chanting).',
+    description: 'One of a subsection’s recordings on its Listen page: the teacher’s parts only.',
   },
   trackTranslator: {
     id: 'studio-extension.courseFromRecording.shape.trackTranslator',
     defaultMessage: 'Translator',
-    description: 'One of a subsection’s two recordings on its Listen page: the translator’s parts.',
+    description: 'One of a subsection’s recordings on its Listen page: the translator’s parts.',
   },
   trackWhole: {
     id: 'studio-extension.courseFromRecording.shape.trackWhole',

@@ -332,6 +332,8 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                   <Dropdown.Menu className="recording-voices__who-menu">
                     {LABELS.map(({ value, message, outcome }) => {
                       const chosen = labels[group] === value;
+                      // With prayer texts, the chanting is written down too, to match it to them.
+                      const result = value === 'chanting' && job.prayerTexts?.length ? messages.matchedToPrayers : outcome;
                       return (
                         <Dropdown.Item
                           key={value}
@@ -343,7 +345,7 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                         >
                           <span className="recording-voices__who-text">
                             <span className="recording-voices__who-label">{intl.formatMessage(message)}</span>
-                            <span className="recording-voices__who-outcome">{intl.formatMessage(outcome)}</span>
+                            <span className="recording-voices__who-outcome">{intl.formatMessage(result)}</span>
                           </span>
                           {chosen && <Icon src={Check} className="recording-voices__who-check" />}
                         </Dropdown.Item>

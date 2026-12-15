@@ -9,14 +9,20 @@ const line = (start: number, end: number, speaker: string): TranscriptLine => ({
 const lesson = (start: number, end: number) => ({ start, end } as DraftLesson);
 
 describe('a lesson’s recordings, as the course will have them', () => {
-  it('puts the teacher and chanting in the Tibetan track and the translator in theirs', () => {
+  it('puts the teacher, the chanting and the translator each in a track of their own', () => {
     const tracks = lessonTracks([
       line(0, 10, 'teacher'), line(10, 20, 'translator'), line(20, 25, 'chanting'), line(25, 30, 'other'),
     ], lesson(0, 30));
     expect(tracks).toEqual({
-      bo: [{ start: 0, end: 10 }, { start: 20, end: 25 }],
+      bo: [{ start: 0, end: 10 }],
+      recitation: [{ start: 20, end: 25 }],
       translator: [{ start: 10, end: 20 }],
     });
+  });
+
+  it('keeps chanting out of the teacher’s track even right next to the teacher', () => {
+    const tracks = lessonTracks([line(0, 20, 'chanting'), line(20, 40, 'teacher')], lesson(0, 40));
+    expect(tracks).toEqual({ recitation: [{ start: 0, end: 20 }], bo: [{ start: 20, end: 40 }] });
   });
 
   it('keeps to the lesson, joins neighbouring lines of a voice, and pieces less than half a second apart', () => {
