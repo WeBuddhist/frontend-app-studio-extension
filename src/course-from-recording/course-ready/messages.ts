@@ -8,7 +8,7 @@ const messages = defineMessages({
   },
   intro: {
     id: 'studio-extension.courseFromRecording.ready.intro',
-    defaultMessage: 'The lessons are in the course outline. Nothing is published yet, so learners can’t see them until you publish them there.',
+    defaultMessage: 'The subsections are in the course outline. Nothing is published yet, so learners can’t see them until you publish them there.',
     description: 'Explains that the course is an unpublished draft.',
   },
   sections: {
@@ -18,23 +18,23 @@ const messages = defineMessages({
   },
   lessons: {
     id: 'studio-extension.courseFromRecording.ready.lessons',
-    defaultMessage: 'Lessons',
-    description: 'Label of the number of lessons added.',
+    defaultMessage: 'Subsections',
+    description: 'Label of the number of subsections added.',
   },
   audio: {
     id: 'studio-extension.courseFromRecording.ready.audio',
     defaultMessage: 'Audio',
-    description: 'Label of how much lesson audio was added.',
+    description: 'Label of how much subsection audio was added.',
   },
   audioMinutes: {
     id: 'studio-extension.courseFromRecording.ready.audioMinutes',
     defaultMessage: '{minutes} min',
-    description: 'How much lesson audio was added.',
+    description: 'How much subsection audio was added.',
   },
   outlineHeading: {
     id: 'studio-extension.courseFromRecording.ready.outlineHeading',
     defaultMessage: 'Added to the course outline',
-    description: 'Heading above the list of sections and lessons added.',
+    description: 'Heading above the list of sections and subsections added.',
   },
   sectionTitle: {
     id: 'studio-extension.courseFromRecording.ready.sectionTitle',
@@ -43,17 +43,22 @@ const messages = defineMessages({
   },
   lessonMeta: {
     id: 'studio-extension.courseFromRecording.ready.lessonMeta',
-    defaultMessage: 'Audio lesson · {minutes} min',
-    description: 'What a lesson added to the course is, and how long.',
+    defaultMessage: '{minutes} min of audio',
+    description: 'Under a subsection added to the course: how long its audio is.',
   },
   draft: {
     id: 'studio-extension.courseFromRecording.ready.draft',
     defaultMessage: 'Draft',
-    description: 'Badge: the lesson is not published.',
+    description: 'Badge: the subsection is not published.',
+  },
+  someDeleted: {
+    id: 'studio-extension.courseFromRecording.ready.someDeleted',
+    defaultMessage: '{count, plural, one {# section} other {# sections}} from this recording {count, plural, one {has} other {have}} been deleted from the course since.',
+    description: 'Under the sections the recording added, when the author has deleted some of them in Studio since.',
   },
   editThere: {
     id: 'studio-extension.courseFromRecording.ready.editThere',
-    defaultMessage: 'To change a lesson, open it in the course outline. “Edit with SherabAI” works on these sections too.',
+    defaultMessage: 'To change a subsection, open it in the course outline. “Edit with SherabAI” works on these sections too.',
     description: 'Where to keep editing the course.',
   },
   openOutline: {

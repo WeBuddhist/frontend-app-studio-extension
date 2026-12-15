@@ -19,3 +19,4 @@ temp/babel-plugin-react-intl
 /.vscode
 
 webpack.dev-tutor.config.js
+/.claude

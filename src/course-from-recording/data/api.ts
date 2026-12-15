@@ -39,6 +39,15 @@ export interface SpeakerGroup {
 }
 
 /** A practice question of a lesson: ``answer`` is the index of the right option. */
+/** One line of the service's 3-transcript/transcript.json. ``text`` is null for a part not written down. */
+export interface TranscriptLine {
+  start: number;
+  end: number;
+  speaker: string;
+  text: string | null;
+  warnings: string[];
+}
+
 export interface DraftQuestion {
   question: string;
   options: string[];
@@ -89,6 +98,26 @@ export interface CourseContext {
   sections?: { title: string; lessons: { title: string; summary: string }[] }[];
 }
 
+/**
+ * The author's latest request for subsections to be written again by SherabAI: two neighbouring ones combined into
+ * one, one split in two, or two with the line between them moved. "writing" while the service writes (the ones it
+ * replaces stay as they are meanwhile), "done" once written (``result``, for the page to put in their place),
+ * "applied" once the page has them, or "failed" (``error``).
+ */
+export interface LessonRewrite {
+  id: string;
+  kind: 'combine' | 'split' | 'move';
+  /** The subsections it replaces, in order. */
+  lessons: string[];
+  /** Those subsections as they were when the author asked. */
+  originals: DraftLesson[];
+  /** For a split or a move: the transcript line the second subsection starts with. */
+  line?: number | null;
+  state: 'writing' | 'done' | 'applied' | 'failed';
+  error: string;
+  result: DraftLesson[] | null;
+}
+
 export interface Job {
   id: string;
   courseId: string;
@@ -115,8 +144,22 @@ export interface Job {
   courseApproved: boolean;
   /** The sections written into the course. */
   courseSections: string[];
+  /**
+   * Once the course is written: where each of those sections is in the course outline today (1 for the first),
+   * or null for one deleted since. Null before, or when Studio couldn't read the outline.
+   */
+  sectionNumbers?: (number | null)[] | null;
   /** What the course already had, so the new sections are numbered on from it. */
   courseContext?: CourseContext;
+  /** Subsections being written again (combined or split), or the last ones; null when none ever were. */
+  lessonRewrite?: LessonRewrite | null;
+  /** What SherabAI wrote for the subsections it wrote again (combined, split or moved), to reset one to. */
+  rewrittenTexts?: {
+    id: string;
+    text: Pick<DraftLesson, 'title' | 'summary' | 'keyPoints' | 'mcq' | 'reflection'>;
+  }[];
+  /** Which save of the draft this is; the page sends it with its next change, so an older copy can't overwrite. */
+  draftRevision?: number;
   created: string;
   modified: string;
 }
@@ -137,16 +180,22 @@ export interface NewJob {
 export interface LatestJob {
   /** The course's latest job, or null if it has none yet. */
   job: Job | null;
+  /** The course's name in Studio, or null if Studio couldn't read it. */
+  courseName: string | null;
   /** The largest recording Studio accepts (its COURSE_FROM_RECORDING_MAX_UPLOAD_MB setting). */
   maxUploadMb: number;
 }
 
-/** The course's latest job, and Studio's upload limit. */
+/** The course's latest job, its name, and Studio's upload limit. */
 export async function getLatestJob(courseId: string): Promise<LatestJob> {
   const { data } = await getAuthenticatedHttpClient().get(`${getApiBaseUrl()}/jobs/`, {
     params: { course_id: courseId },
   });
-  return { job: data.job ? camelCaseObject(data.job) : null, maxUploadMb: data.max_upload_mb };
+  return {
+    job: data.job ? camelCaseObject(data.job) : null,
+    courseName: data.course_name || null,
+    maxUploadMb: data.max_upload_mb,
+  };
 }
 
 const detailsPayload = (details: RecordingDetails) => ({
@@ -267,13 +316,84 @@ export async function suggestCourse(jobId: string): Promise<Job> {
   return camelCaseObject(data.job);
 }
 
-/** Save the author's changes to the suggested course (the whole draft). Returns it as saved. */
-export async function saveCourseDraft(jobId: string, draft: CourseDraft): Promise<CourseDraft> {
+/**
+ * Save the author's changes to the suggested course (the whole draft). ``revision``: the save the page's copy
+ * follows; Studio refuses (409, ``stale``) a copy older than its latest. Returns the draft as saved and its revision.
+ */
+export async function saveCourseDraft(
+  jobId: string,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<{ courseDraft: CourseDraft; draftRevision: number }> {
   const { data } = await getAuthenticatedHttpClient().put(
     `${getApiBaseUrl()}/jobs/${jobId}/course-draft/`,
-    snakeCaseObject(draft),
+    { ...snakeCaseObject(draft), revision },
   );
-  return camelCaseObject(data.course_draft);
+  return { courseDraft: camelCaseObject(data.course_draft), draftRevision: data.draft_revision };
+}
+
+/**
+ * Ask SherabAI to write two neighbouring subsections of a section (``lessons``, in order) as one. ``draft`` is the
+ * author's latest, saved with the request. Returns the job, whose ``lessonRewrite`` is "writing".
+ */
+export async function combineLessons(
+  jobId: string,
+  lessons: [string, string],
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/combine/`, {
+    lessons,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/**
+ * Ask SherabAI to write a subsection again as two, the second starting with transcript line ``line``. ``draft`` is
+ * the author's latest, saved with the request. Returns the job, whose ``lessonRewrite`` is "writing".
+ */
+export async function splitLesson(
+  jobId: string,
+  lesson: string,
+  line: number,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/split/`, {
+    lesson,
+    line,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/**
+ * Ask SherabAI to write a subsection and the next one again with the line between them moved, so the next starts at
+ * transcript line ``line``. ``draft`` is the author's latest, saved with the request. Returns the job, whose
+ * ``lessonRewrite`` is "writing".
+ */
+export async function moveLine(
+  jobId: string,
+  lesson: string,
+  line: number,
+  draft: CourseDraft,
+  revision?: number,
+): Promise<Job> {
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/move-line/`, {
+    lesson,
+    line,
+    course_draft: snakeCaseObject(draft),
+    revision,
+  });
+  return camelCaseObject(data.job);
+}
+
+/** The page has put the subsections SherabAI wrote (request ``requestId``) in its draft: they are the page's now. */
+export async function markRewriteSeen(jobId: string, requestId: string): Promise<void> {
+  await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/rewrite-seen/`, { id: requestId });
 }
 
 /** The teacher has reviewed the outline: cut the lesson audio and add the course to Studio as a draft. */

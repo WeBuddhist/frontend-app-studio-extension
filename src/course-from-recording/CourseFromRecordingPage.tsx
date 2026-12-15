@@ -1,22 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
-  Alert, Button, Container, Spinner,
+  Alert, Container, Icon, Spinner,
 } from '@openedx/paragon';
-import { RestartAlt } from '@openedx/paragon/icons';
+import { DeleteSweep, GraphicEq } from '@openedx/paragon/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 
+import { useCourseHeader } from '../course-header';
 import { apiErrorMessage, getLatestJob } from './data/api';
 import type { Job, LatestJob } from './data/api';
+import { allSectionsDeleted } from './data/draft';
 import FailedScreen from './failed/FailedScreen';
 import messages from './messages';
+import MoreMenu from './MoreMenu';
 import ProgressScreen from './progress/ProgressScreen';
 import StartOverScreen from './start-over/StartOverScreen';
 import type { RecordingChoice } from './start-over/StartOverScreen';
 import startOverMessages from './start-over/messages';
 import CourseReadyScreen from './course-ready/CourseReadyScreen';
 import ShapeCourseScreen from './shape-course/ShapeCourseScreen';
+import type { SaveHandoff } from './shape-course/ShapeCourseScreen';
 import {
   FREE_STATUSES, RUNNING_STATUSES, currentStep, stepsFor,
 } from './steps';
@@ -26,11 +30,15 @@ import ToolSteps from './ToolSteps';
 import UploadScreen from './upload/UploadScreen';
 
 const POLL_MILLISECONDS = 5000;
+/** Under the steps: where a screen puts what goes beside it (ShapeCourseScreen's outline). */
+export const ASIDE_ID = 'course-from-recording-aside';
+// While SherabAI writes subsections again (combined or split): a little more often, as the author is waiting.
+const COMBINE_POLL_MILLISECONDS = 3000;
 
 /**
  * The course-from-recording tool: turns a teaching recording into this course's outline.
- * One route for the whole tool. The step bar at the top shows every step; below it, each step has its
- * own screen, and the page opens the one the course's latest job has reached.
+ * One route for the whole tool, its course named in Studio's header. Under the tool's name the steps run down the left;
+ * beside it, each step has its own screen, and the page opens the one the course's latest job has reached.
  */
 const CourseFromRecordingPage = () => {
   const intl = useIntl();
@@ -41,9 +49,13 @@ const CourseFromRecordingPage = () => {
     queryKey: jobKey,
     queryFn: () => getLatestJob(courseId),
     // Ask Studio again every few seconds while the service is working, and stop once it no longer is.
-    refetchInterval: (query) => (
-      query.state.data?.job && RUNNING_STATUSES.includes(query.state.data.job.status) ? POLL_MILLISECONDS : false
-    ),
+    refetchInterval: (query) => {
+      const polled = query.state.data?.job;
+      if (!polled) { return false; }
+      if (RUNNING_STATUSES.includes(polled.status)) { return POLL_MILLISECONDS; }
+      return polled.status === 'course_draft_ready' && polled.lessonRewrite?.state === 'writing'
+        ? COMBINE_POLL_MILLISECONDS : false;
+    },
   });
   // The start over confirmation is open, with this recording choice selected first.
   const [confirmStartOver, setConfirmStartOver] = useState<RecordingChoice | null>(null);
@@ -64,6 +76,12 @@ const CourseFromRecordingPage = () => {
     queryClient.cancelQueries({ queryKey: jobKey });
     queryClient.setQueryData<LatestJob>(jobKey, update);
   };
+  // The shaping screen's save still under way when it last closed (e.g. for Start over), for the next one to wait for.
+  const shapeHandoff = useRef<{ jobId: string; ended: Promise<SaveHandoff> } | null>(null);
+  // Changes from the shaping screen, only into the same job: by the time they come, the page may hold a newer one.
+  const updateShapedJob = (jobId: string, change: (job: Job) => Partial<Job>) => updateLatest((latest) => (
+    latest?.job?.id === jobId ? { ...latest, job: { ...latest.job, ...change(latest.job) } } : latest
+  ));
   const showJob = (job: Job) => {
     setConfirmStartOver(null);
     setAddingAnother(false);
@@ -81,8 +99,10 @@ const CourseFromRecordingPage = () => {
   }, [latestJob.isPending]); // eslint-disable-line react-hooks/exhaustive-deps
   // No job yet, an upload that never finished (its page was closed), or a job the author started over.
   const uploading = !job || job.status === 'uploading' || job.status === 'cancelled';
-  // Another recording, once the last one is no longer on its way into the course.
-  const addingNew = addingAnother && (!job || FREE_STATUSES.includes(job.status));
+  // Another recording, once the last one is no longer on its way into the course. Also when the last one's
+  // sections have all been deleted from the course since: "Course ready" would show what isn't there.
+  const addingNew = (addingAnother || (job !== null && allSectionsDeleted(job)))
+    && (!job || FREE_STATUSES.includes(job.status));
   const showUpload = uploading || addingNew;
 
   let content;
@@ -136,11 +156,20 @@ const CourseFromRecordingPage = () => {
       <ShapeCourseScreen
         key={job.id}
         job={job}
+        onLinksExpired={() => latestJob.refetch()}
         onBuilt={showJob}
+        onRewriteAsked={showJob}
         // Only into the same job: by the time the screen closes, the page may hold a newer one.
-        onDraftChange={(courseDraft) => updateLatest((latest) => (
-          latest?.job?.id === job.id ? { ...latest, job: { ...latest.job, courseDraft } } : latest
+        onDraftChange={(courseDraft, draftRevision, ended) => {
+          updateShapedJob(job.id, () => ({ courseDraft, draftRevision }));
+          shapeHandoff.current = { jobId: job.id, ended };
+          // Once its last save is done, the revision it reached.
+          ended.then(({ revision }) => updateShapedJob(job.id, () => ({ draftRevision: revision })));
+        }}
+        onRewriteApplied={(requestId) => updateShapedJob(job.id, (shaped) => (
+          shaped.lessonRewrite?.id === requestId ? { lessonRewrite: { ...shaped.lessonRewrite, state: 'applied' } } : {}
         ))}
+        handoff={shapeHandoff.current?.jobId === job.id ? shapeHandoff.current.ended : null}
       />
     );
   } else if (job.status === 'course_ready') {
@@ -154,35 +183,49 @@ const CourseFromRecordingPage = () => {
   }
 
   const loaded = !latestJob.isPending && !latestJob.isError;
+  // The course in Studio's header, as on Studio's course pages: its name once Studio has given it (its id when
+  // Studio couldn't read the name).
+  useCourseHeader(loaded ? { id: courseId, title: latestJob.data?.courseName || courseId } : null);
 
   return (
     <Container size="lg" className="course-from-recording">
-      <h1 className="course-from-recording__title">{intl.formatMessage(messages.title)}</h1>
-      <div className="course-from-recording__meta">
-        <p className="course-from-recording__course">
-          {intl.formatMessage(messages.courseLabel, { courseId })}
-        </p>
+      <header className="course-from-recording__header">
+        <span className="course-from-recording__mark" aria-hidden="true">
+          <Icon src={GraphicEq} />
+        </span>
+        <div className="course-from-recording__heading">
+          <h1 className="course-from-recording__title">{intl.formatMessage(messages.title)}</h1>
+        </div>
         {/* On every step after the upload: delete what was made so far and begin again. Not once the course is
             written: the next recording is added with "Add another recording". */}
         {loaded && !showUpload && !confirmStartOver && job?.status !== 'course_ready' && (
-          <Button
-            variant="link"
-            size="sm"
-            iconBefore={RestartAlt}
-            className="course-from-recording__start-over"
-            onClick={() => setConfirmStartOver('keep')}
-          >
-            {intl.formatMessage(startOverMessages.startOver)}
-          </Button>
+          <MoreMenu
+            id="course-from-recording-more"
+            label={intl.formatMessage(messages.moreActions)}
+            className="course-from-recording__more"
+            items={[{
+              label: intl.formatMessage(startOverMessages.startOver),
+              description: intl.formatMessage(messages.startOverDescription),
+              icon: DeleteSweep,
+              danger: true,
+              onClick: () => setConfirmStartOver('keep'),
+            }]}
+          />
         )}
+      </header>
+      <div className="course-from-recording__body">
+        {loaded && (
+          // The steps, and under them a place a screen can fill (the course outline, on Shape course).
+          <div className="course-from-recording__aside">
+            <ToolSteps
+              steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
+              current={showUpload ? 'upload' : currentStep(job)}
+            />
+            <div id={ASIDE_ID} className="course-from-recording__aside-slot" />
+          </div>
+        )}
+        <div className="course-from-recording__screen">{content}</div>
       </div>
-      {loaded && (
-        <ToolSteps
-          steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
-          current={showUpload ? 'upload' : currentStep(job)}
-        />
-      )}
-      {content}
     </Container>
   );
 };

@@ -39,7 +39,7 @@ it('says what was added to the course, and that nothing is published', () => {
 
   expect(screen.getByRole('heading', { name: messages.title.defaultMessage })).not.toBeNull();
   expect(screen.getByText(messages.intro.defaultMessage as string)).not.toBeNull();
-  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Lessons2Audio21 min');
+  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Subsections2Audio21 min');
 });
 
 it('lists the sections and lessons as drafts in the outline', () => {
@@ -48,7 +48,7 @@ it('lists the sections and lessons as drafts in the outline', () => {
   expect(screen.getByText('Section 1: ལེའུ་དང་པོ།')).not.toBeNull();
   expect(screen.queryByText(/ལེའུ་གཉིས་པ།/)).toBeNull();
   const row = screen.getByText('སེམས་བསྐྱེད།').closest('li') as HTMLElement;
-  expect(within(row).getByText('Audio lesson · 11 min')).not.toBeNull();
+  expect(within(row).getByText('11 min of audio')).not.toBeNull();
   expect(screen.getAllByText(messages.draft.defaultMessage as string)).toHaveLength(2);
 });
 
@@ -63,6 +63,28 @@ it('numbers the sections after the ones the course already had', () => {
   expect(screen.getByText('Section 3: ལེའུ་དང་པོ།')).not.toBeNull();
 });
 
+it('numbers the sections as they are in the outline today', () => {
+  // Written as section 3, but two sections before it have been deleted since.
+  renderScreen({
+    courseContext: { courseName: 'Demo', sections: [{ title: 'ཀ', lessons: [] }, { title: 'ཁ', lessons: [] }] },
+    sectionNumbers: [1],
+  });
+  expect(screen.getByText('Section 1: ལེའུ་དང་པོ།')).not.toBeNull();
+});
+
+it('leaves out the sections deleted from the course since, and says so', () => {
+  const twoSections = {
+    ...draft,
+    sections: [draft.sections[0], { ...draft.sections[1], lessons: [lesson('s2-l1', 'བསྔོ་བ།', 4.6)] }],
+  };
+  renderScreen({ courseDraft: twoSections, sectionNumbers: [null, 4] });
+
+  expect(screen.queryByText(/ལེའུ་དང་པོ།/)).toBeNull();
+  expect(screen.getByText('Section 4: ལེའུ་གཉིས་པ།')).not.toBeNull();
+  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Subsections1Audio5 min');
+  expect(screen.getByText('1 section from this recording has been deleted from the course since.')).not.toBeNull();
+});
+
 it('shows one section when the author made the recording one section', () => {
   renderScreen({
     courseDraft: {
@@ -74,7 +96,7 @@ it('shows one section when the author made the recording one section', () => {
 
   expect(screen.getByText('Section 1: སྤྱོད་འཇུག')).not.toBeNull();
   expect(screen.queryByText(/ལེའུ་དང་པོ།/)).toBeNull();
-  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Lessons3Audio25 min');
+  expect(document.querySelector('.recording-ready__stats')?.textContent).toBe('Sections1Subsections3Audio25 min');
 });
 
 it('offers to add another recording', async () => {

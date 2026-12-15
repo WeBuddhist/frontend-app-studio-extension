@@ -23,12 +23,12 @@ interface ToolStepsProps {
   current: StepKey | null;
 }
 
-/** The bar of steps at the top of the tool: done ones ticked, the current one highlighted. */
+/** The tool's steps, down the left of the page (a row on a phone): done ones ticked, the current one highlighted. */
 const ToolSteps = ({ steps, current }: ToolStepsProps) => {
   const intl = useIntl();
 
   return (
-    <nav aria-label={intl.formatMessage(messages.stepsLabel)}>
+    <nav className="recording-steps-nav" aria-label={intl.formatMessage(messages.stepsLabel)}>
       <ol className="recording-steps">
         {stepStates(steps, current).map(({ step, state }, index) => {
           const name = intl.formatMessage(STEP_NAMES[step]);

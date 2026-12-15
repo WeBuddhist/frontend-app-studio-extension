@@ -7,19 +7,12 @@ import {
 import { Edit, Pause, PlayArrow } from '@openedx/paragon/icons';
 
 import { apiErrorMessage, saveTranscriptEdit, suggestCourse } from '../data/api';
-import type { Job } from '../data/api';
+import type { Job, TranscriptLine } from '../data/api';
 import { clock } from '../data/format';
 import useServiceFile from '../data/useServiceFile';
 import messages from './messages';
 
-/** One line of the service's 3-transcript/transcript.json. ``text`` is null for a part not written down. */
-interface Line {
-  start: number;
-  end: number;
-  speaker: string;
-  text: string | null;
-  warnings: string[];
-}
+type Line = TranscriptLine;
 
 type Message = typeof messages.checkMissing;
 
@@ -32,7 +25,8 @@ const CHECK_REASONS: [string, Message][] = [
   ['cut without a pause', messages.checkSplitWord],
 ];
 
-const SPEAKERS: Record<string, Message> = {
+/** Who speaks in a part not written down, in words (also for the lesson transcripts on the shaping screen). */
+export const SPEAKERS: Record<string, Message> = {
   translator: messages.speakerTranslator,
   chanting: messages.speakerChanting,
   other: messages.speakerOther,
