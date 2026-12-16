@@ -251,6 +251,12 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
     .map((line, index) => ({ line, index }))
     .filter(({ line, index }) => !onlyToCheck || toCheck(line, index));
   const leftToCheck = lines.filter(toCheck).length;
+  // The chanting written down (only with prayer texts): how much of it matched them well, and to which prayers.
+  const chanting = lines.map((line, index) => ({ line, index }))
+    .filter(({ line }) => line.speaker !== 'teacher' && line.text !== null);
+  const matched = chanting.filter(({ line }) => line.prayer && !line.prayer.weak);
+  const matchedNames = [...new Set(matched.map(({ line }) => line.prayer!.name))].join(', ');
+  const chantingToCheck = chanting.filter(({ line, index }) => toCheck(line, index)).length;
 
   return (
     <section className="recording-transcript" aria-labelledby="recording-transcript-title">
@@ -302,6 +308,16 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
               {intl.formatMessage(messages.download)}
             </Button>
           </div>
+
+          {chanting.length > 0 && (
+            <p className="recording-transcript__chanting-summary">
+              {matched.length > 0
+                ? intl.formatMessage(messages.chantingSummary, {
+                  matched: matched.length, names: matchedNames, toCheck: chantingToCheck,
+                })
+                : intl.formatMessage(messages.chantingNoneMatched, { toCheck: chantingToCheck })}
+            </p>
+          )}
 
           {error && editing === null && <Alert variant="danger">{error}</Alert>}
 

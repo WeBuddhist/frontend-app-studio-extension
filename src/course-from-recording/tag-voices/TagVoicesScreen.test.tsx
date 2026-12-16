@@ -264,3 +264,53 @@ it('keeps the plain strip when there is no waveform', async () => {
   expect(strip.className).not.toContain('--wave');
   expect(strip.querySelector('svg')).toBeNull();
 });
+
+describe('with prayer texts', () => {
+  const withPrayers = {
+    ...job, prayerTexts: [{ id: 'p1', name: 'Four Immeasurables' }, { id: 'p2', name: 'Refuge' }],
+  } as api.Job;
+
+  it('says the chanting is written down too', () => {
+    renderScreen(withPrayers);
+    expect(screen.getByText(/The teacher is written down, and the chanting too/)).not.toBeNull();
+  });
+
+  it('names the prayers under the voice tagged as chanting, and counts its time', async () => {
+    const user = userEvent.setup();
+    renderScreen(withPrayers);
+
+    await tag(user, 'Voice 1', 'Teacher');
+    await tag(user, 'Voice 2', 'Chanting');
+
+    const voice = whoToggle('Voice 2').closest('li') as HTMLElement;
+    expect(within(voice).getByText('Will be matched to: Four Immeasurables, Refuge')).not.toBeNull();
+    expect(screen.getByText(/^About 95 min of teaching and 80 min of chanting will be written down/)).not.toBeNull();
+    expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull();
+  });
+
+  it('warns when no voice is tagged as chanting, but still lets the author go on', async () => {
+    const user = userEvent.setup();
+    const { onTagged } = renderScreen(withPrayers);
+    jest.spyOn(api, 'tagVoices').mockResolvedValue({ id: 'job-1', status: 'queued' } as api.Job);
+
+    await tag(user, 'Voice 1', 'Teacher');
+    expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull(); // not every voice is tagged yet
+    await tag(user, 'Voice 2', 'Translator');
+    expect(screen.getByText(text(messages.noChantingWarning))).not.toBeNull();
+    expect(screen.getByText(/^About 95 min of teaching will be written down/)).not.toBeNull();
+
+    await submit(user);
+    await waitFor(() => expect(onTagged).toHaveBeenCalled());
+  });
+
+  it('are not mentioned when there are none', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await tag(user, 'Voice 1', 'Teacher');
+    await tag(user, 'Voice 2', 'Chanting');
+
+    expect(screen.queryByText(/Will be matched to/)).toBeNull();
+    expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull();
+    expect(screen.getByText(/^About 95 min of teaching will be written down/)).not.toBeNull();
+  });
+});

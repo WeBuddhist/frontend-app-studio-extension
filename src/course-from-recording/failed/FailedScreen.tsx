@@ -32,29 +32,33 @@ const FailedScreen = ({ job, onRetried, onUploadAnother }: FailedScreenProps) =>
     }
   };
 
+  // Laid out like the progress screens: the step's state and the recording on top, then what went wrong, then
+  // what the author can do.
   return (
-    <section className="recording-failed">
+    <section className="recording-failed" aria-labelledby="recording-failed-heading">
       {retryError && <Alert variant="danger" className="recording-failed__alert">{retryError}</Alert>}
       <div className="recording-failed__header">
-        <Icon src={ErrorIcon} className="recording-failed__icon" />
-        <h2 className="recording-failed__heading">{intl.formatMessage(messages.heading)}</h2>
+        <span className="recording-failed__badge" aria-hidden="true">
+          <Icon src={ErrorIcon} className="recording-failed__icon" />
+        </span>
+        <div className="recording-failed__heading-text">
+          <h2 className="recording-failed__heading" id="recording-failed-heading">
+            {intl.formatMessage(messages.heading)}
+          </h2>
+          <p className="recording-failed__file">{job.originalFilename}</p>
+        </div>
       </div>
-      <p className="recording-failed__file">
-        {intl.formatMessage(messages.recording, { filename: job.originalFilename })}
-      </p>
-      <p className="recording-failed__reason">
-        {job.error
-          ? intl.formatMessage(messages.reason, { error: job.error })
-          : intl.formatMessage(messages.noReason)}
-      </p>
-      <p className="recording-failed__help">{intl.formatMessage(messages.retryHelp)}</p>
-      <div className="recording-failed__actions">
-        <Button variant="tertiary" onClick={onUploadAnother} disabled={retrying}>
-          {intl.formatMessage(messages.uploadAnother)}
-        </Button>
-        <Button variant="primary" onClick={retry} disabled={retrying}>
-          {intl.formatMessage(messages.retry)}
-        </Button>
+      <p className="recording-failed__reason">{job.error || intl.formatMessage(messages.noReason)}</p>
+      <div className="recording-failed__footer">
+        <p className="recording-failed__help">{intl.formatMessage(messages.retryHelp)}</p>
+        <div className="recording-failed__actions">
+          <Button variant="tertiary" onClick={onUploadAnother} disabled={retrying}>
+            {intl.formatMessage(messages.uploadAnother)}
+          </Button>
+          <Button variant="primary" onClick={retry} disabled={retrying}>
+            {intl.formatMessage(retrying ? messages.retrying : messages.retry)}
+          </Button>
+        </div>
       </div>
     </section>
   );

@@ -101,6 +101,16 @@ const messages = defineMessages({
     defaultMessage: '{speaker} · no prayer matched',
     description: 'Label of a chanting line that matched none of the author’s prayer texts.',
   },
+  chantingSummary: {
+    id: 'studio-extension.courseFromRecording.transcript.chantingSummary',
+    defaultMessage: 'Chanting: {matched, plural, one {# line} other {# lines}} matched to {names}{toCheck, plural, =0 {} other { · # to check}}',
+    description: 'Above the transcript, when the author uploaded prayer texts: how the chanting matched them.',
+  },
+  chantingNoneMatched: {
+    id: 'studio-extension.courseFromRecording.transcript.chantingNoneMatched',
+    defaultMessage: 'Chanting: none of it matched your prayer texts well{toCheck, plural, =0 {} other { · # to check}}',
+    description: 'Above the transcript, when no chanting line matched a prayer text well.',
+  },
   showHeard: {
     id: 'studio-extension.courseFromRecording.transcript.showHeard',
     defaultMessage: 'What was heard',

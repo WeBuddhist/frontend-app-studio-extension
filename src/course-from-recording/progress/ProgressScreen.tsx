@@ -38,15 +38,20 @@ const phaseFor = (job: Job): Phase | null => {
         prepares: true,
         stages: [messages.stagePrepare, messages.stageLearnNoise, messages.stageRemoveNoise],
       };
-    case 'transcribe':
+    case 'transcribe': {
+      // With prayer texts (and voices to tag) the chanting is written down too, then matched to them.
+      const prayers = job.details.multipleSpeakers && (job.prayerTexts?.length ?? 0) > 0;
       return {
         title: messages.transcribeTitle,
         stages: [
-          ...(job.details.multipleSpeakers ? [messages.stageTeacherParts] : []),
-          messages.stageTranscribe,
+          ...(job.details.multipleSpeakers
+            ? [prayers ? messages.stageTeacherAndChantingParts : messages.stageTeacherParts] : []),
+          prayers ? messages.stageTranscribeWithChanting : messages.stageTranscribe,
           ...(job.details.teacherLanguage === 'bo' ? [messages.stageSpelling] : []),
+          ...(prayers ? [messages.stageMatchPrayers] : []),
         ],
       };
+    }
     // The service's outline is the first 30 % (one long request, with no progress of its own), the lessons
     // the rest.
     case 'shape':
@@ -85,6 +90,7 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
   const starting = !queued && percent === 0;
   const title = intl.formatMessage(queued || !phase ? messages.queuedTitle : phase.title);
   const minutes = job.durationSeconds ? Math.max(1, Math.round(job.durationSeconds / 60)) : null;
+  const prayerCount = job.prayerTexts?.length ?? 0;
 
   // Where each part ends, in percent: getting the recording ready is the first tenth, the rest share
   // what is left evenly.
@@ -112,6 +118,12 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
             {minutes
               ? intl.formatMessage(messages.recordingWithLength, { filename: job.originalFilename, minutes })
               : job.originalFilename}
+            {prayerCount > 0 && (
+              <span className="recording-processing__prayers">
+                <span aria-hidden="true"> · </span>
+                {intl.formatMessage(messages.prayerTextCount, { count: prayerCount })}
+              </span>
+            )}
           </p>
         </div>
       </div>

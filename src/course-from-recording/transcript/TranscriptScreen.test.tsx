@@ -73,6 +73,7 @@ beforeEach(() => {
 
 it('shows every line with its time, and the parts not written down', async () => {
   renderScreen();
+  expect(screen.queryByText(/^Chanting:/)).toBeNull(); // no chanting written down, so no summary
 
   expect(await screen.findByText('ཕྱག་ཐལ་མོ་སྦྱར་ཏེ།')).not.toBeNull();
   expect(global.fetch).toHaveBeenCalledWith(TRANSCRIPT_URL);
@@ -391,6 +392,17 @@ describe('chanting matched to the author’s prayer texts', () => {
     expect(within(line).getByText('བྱང་ཆུབ་སེམས་མཆོད།')).not.toBeNull();
     await user.click(within(line).getByRole('button', { name: text(messages.hideHeard) }));
     expect(within(line).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
+  });
+
+  it('sums up how the chanting matched, above the lines', async () => {
+    renderScreen();
+    expect(await screen.findByText('Chanting: 1 line matched to Dedication · 2 to check')).not.toBeNull();
+  });
+
+  it('says when none of the chanting matched well', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => CHANTED.slice(1) }) as jest.Mock;
+    renderScreen();
+    expect(await screen.findByText('Chanting: none of it matched your prayer texts well · 2 to check')).not.toBeNull();
   });
 
   it('marks weak and missing matches to check, in plain words', async () => {
