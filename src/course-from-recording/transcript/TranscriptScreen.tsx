@@ -180,7 +180,8 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
   const download = () => {
     const rows = lines.map((line, index) => {
       const speaker = SPEAKERS[line.speaker];
-      const text = line.prayer?.text ?? textOf(index)
+      // One row per line: a prayer's verse lines are kept apart with " / ".
+      const text = line.prayer?.text.split('\n').join(' / ') ?? textOf(index)
         ?? `(${speaker ? intl.formatMessage(speaker) : line.speaker}, ${duration(line)})`;
       return `[${clock(line.start)}] ${text}`;
     });

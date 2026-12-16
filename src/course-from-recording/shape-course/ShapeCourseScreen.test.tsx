@@ -1128,6 +1128,51 @@ describe('a lesson’s transcript', () => {
     expect(within(row).queryByText('ཀ་ཁ།')).toBeNull();
   });
 
+  it('shows chanting as a part, or as the prayer it matched well, never what speech-to-text heard', async () => {
+    const chanted: api.TranscriptLine[] = [
+      {
+        start: 0,
+        end: 8,
+        speaker: 'chanting',
+        text: 'བྱང་ཆུབ་སེམས་མཆོད།',
+        warnings: [],
+        prayer: {
+          name: 'Dedication', text: 'བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །\nམ་སྐྱེས་པ་རྣམས།', score: 0.9, weak: false,
+        },
+      },
+      {
+        start: 8,
+        end: 15,
+        speaker: 'chanting',
+        text: 'ཀ་ཁ་ག',
+        warnings: ['prayer: weak match'],
+        prayer: {
+          name: 'Refuge', text: 'སངས་རྒྱས།', score: 0.4, weak: true,
+        },
+      },
+      ...LINES.slice(2),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    const value = draft();
+    value.sections[0].lessons[0] = { ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2 };
+    value.sections[0].lessons[1] = { ...value.sections[0].lessons[1], firstLine: 3, lastLine: 3 };
+    renderScreen({ courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL } });
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
+
+    expect(await within(row).findByText('Chanting or prayers · Dedication')).not.toBeNull();
+    const prayer = within(row).getByText(/^བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ།/);
+    expect(prayer.textContent).toBe('བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །\nམ་སྐྱེས་པ་རྣམས།'); // its verse lines kept
+    expect(prayer.closest('li')?.className).not.toContain('--skipped');
+    // A weak match is a part, like the translator; what was heard is shown for neither.
+    expect(within(row).getByText('Chanting or prayers · 7 s').closest('li')?.className).toContain('--skipped');
+    expect(within(row).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
+    expect(within(row).queryByText('ཀ་ཁ་ག')).toBeNull();
+    expect(within(row).queryByText('སངས་རྒྱས།')).toBeNull();
+  });
+
   it('plays from a line’s time and marks the line being heard', async () => {
     jest.spyOn(window.HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     const user = userEvent.setup();

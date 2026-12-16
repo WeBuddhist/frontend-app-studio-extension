@@ -746,6 +746,11 @@ const messages = defineMessages({
     defaultMessage: 'The transcript could not be loaded. Reload the page to try again.',
     description: 'When the subsection’s transcript could not be loaded.',
   },
+  transcriptPrayer: {
+    id: 'studio-extension.courseFromRecording.shape.transcriptPrayer',
+    defaultMessage: '{speaker} · {name}',
+    description: 'Over chanting matched to a prayer text, in a subsection’s transcript: who (Chanting) and the prayer.',
+  },
   transcriptPart: {
     id: 'studio-extension.courseFromRecording.shape.transcriptPart',
     defaultMessage: '{speaker} · {duration}',

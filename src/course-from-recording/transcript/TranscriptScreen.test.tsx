@@ -394,6 +394,29 @@ describe('chanting matched to the author’s prayer texts', () => {
     expect(within(line).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
   });
 
+  it('downloads each prayer as written, on its line', async () => {
+    const verses = [{
+      ...CHANTED[0], prayer: { ...CHANTED[0].prayer!, text: 'བྱང་ཆུབ་སེམས་མཆོག། །\nམ་སྐྱེས་པ་རྣམས།' },
+    }];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => verses }) as jest.Mock;
+    const user = userEvent.setup();
+    let saved: Blob | undefined;
+    URL.createObjectURL = jest.fn((blob: Blob) => { saved = blob; return 'blob:transcript'; });
+    URL.revokeObjectURL = jest.fn();
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderScreen();
+    await lineAt('0:00');
+
+    await user.click(screen.getByRole('button', { name: text(messages.download) }));
+
+    const content = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(saved as Blob);
+    });
+    expect(content).toContain('[0:00] བྱང་ཆུབ་སེམས་མཆོག། ། / མ་སྐྱེས་པ་རྣམས།\n');
+  });
+
   it('sums up how the chanting matched, above the lines', async () => {
     renderScreen();
     expect(await screen.findByText('Chanting: 1 line matched to Dedication · 2 to check')).not.toBeNull();

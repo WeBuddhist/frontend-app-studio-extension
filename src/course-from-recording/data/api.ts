@@ -38,7 +38,6 @@ export interface SpeakerGroup {
   samples: string[];
 }
 
-/** A practice question of a lesson: ``answer`` is the index of the right option. */
 /**
  * The prayer a chanting line was matched to, from the author's prayer files: ``text`` is the prayer as written
  * for that line, ``score`` 0-1 how well what was heard matched it. A ``weak`` match is for the author to check;
@@ -68,6 +67,7 @@ export interface PrayerTextSummary {
   name: string;
 }
 
+/** A practice question of a lesson: ``answer`` is the index of the right option. */
 export interface DraftQuestion {
   question: string;
   options: string[];
