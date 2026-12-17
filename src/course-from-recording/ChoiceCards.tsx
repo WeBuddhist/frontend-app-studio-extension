@@ -24,6 +24,8 @@ interface ChoiceCardsProps<Value extends string> {
   error?: ReactNode;
   /** A remark that goes with the question, under the cards. */
   note?: string;
+  /** Short answers side by side, each as wide as it needs. */
+  inline?: boolean;
 }
 
 /**
@@ -32,14 +34,14 @@ interface ChoiceCardsProps<Value extends string> {
  */
 const ChoiceCards = <Value extends string>({
   name, legend = undefined, labelledBy = undefined, choices, value, onChange, disabled = false, error = null,
-  note = undefined,
+  note = undefined, inline = false,
 }: ChoiceCardsProps<Value>) => {
   const errorId = `${name}-error`;
   const noteId = `${name}-note`;
   const describedBy = [note && noteId, error && errorId].filter(Boolean).join(' ') || undefined;
   return (
     <fieldset
-      className="recording-choice"
+      className={`recording-choice${inline ? ' recording-choice--inline' : ''}`}
       disabled={disabled}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}

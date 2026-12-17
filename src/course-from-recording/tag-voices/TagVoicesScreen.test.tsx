@@ -1,7 +1,7 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  cleanup, render, screen, waitFor, within,
+  fireEvent, render, screen, waitFor, within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -59,14 +59,15 @@ const renderScreen = (value: api.Job = job) => {
   return { onTagged, onSamplesExpired };
 };
 
-const whoToggle = (voice: string) => screen.getByRole('button', { name: new RegExp(`^Who is ${voice}\\?`) });
+const who = (voice: string) => screen.getByRole('group', { name: `Who is ${voice}?` });
 
-// Open the voice's "Who is this?" menu and pick an option.
-const tag = async (user: ReturnType<typeof userEvent.setup>, voice: string, label: string) => {
-  const toggle = whoToggle(voice);
-  await user.click(toggle);
-  await user.click(within(toggle.parentElement as HTMLElement).getByRole('button', { name: new RegExp(`^${label}`) }));
-};
+const choice = (voice: string, label: string) => within(who(voice)).getByRole('radio', { name: label });
+
+const tag = (user: ReturnType<typeof userEvent.setup>, voice: string, label: string) => (
+  user.click(choice(voice, label))
+);
+
+const row = (voice: string) => who(voice).closest('li') as HTMLElement;
 
 const submit = (user: ReturnType<typeof userEvent.setup>) => user.click(
   screen.getByRole('button', { name: text(messages.submit) }),
@@ -82,14 +83,16 @@ beforeEach(() => {
 it('lists every voice with a play button, how long it speaks, and a choice of who it is', () => {
   renderScreen();
 
-  expect(screen.getByText(/^We found 2 voices in this recording\./)).not.toBeNull();
+  expect(screen.getByText(/^We found 2 voices\./)).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Play a sample of Voice 1' })).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Play a sample of Voice 2' })).not.toBeNull();
   expect(screen.getByText(/95 min/)).not.toBeNull();
-  expect(screen.getByText(/Sample 1 of 2/)).not.toBeNull();
-  // Voice 2 has one sample: no "Hear another".
-  expect(screen.getAllByRole('button', { name: text(messages.hearAnother) })).toHaveLength(1);
-  expect(whoToggle('Voice 2').textContent).toBe(text(messages.chooseWho));
+  // Voice 2 has one sample: nothing to pick from.
+  expect(within(row('Voice 1')).getAllByRole('button', { name: /^Play sample/ })).toHaveLength(2);
+  expect(within(row('Voice 2')).queryAllByRole('button', { name: /^Play sample/ })).toHaveLength(0);
+  // Every answer is in view, and none is given yet.
+  expect(within(who('Voice 1')).getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked))
+    .toEqual([false, false, false, false]);
 });
 
 it('shows short voices in seconds', () => {
@@ -97,24 +100,46 @@ it('shows short voices in seconds', () => {
   expect(screen.getByText('25 s')).not.toBeNull();
 });
 
-it('shows where each voice speaks, named by its tag once tagged', async () => {
+it('shows where each voice speaks, in a lane of its own', async () => {
+  renderScreen();
+  // Both lanes, read out: Voice 1 from the start to the end, Voice 2 in the middle.
+  const lane = await screen.findByRole('img', { name: 'Voice 1 speaks 2 times, from 0:00 to 25:00' });
+  expect(row('Voice 1').contains(lane)).toBe(true);
+  expect(within(row('Voice 2')).getByRole('img', { name: 'Voice 2 speaks once, from 10:40 to 20:00' })).not.toBeNull();
+  expect(global.fetch).toHaveBeenCalledWith(TIMELINE_URL);
+});
+
+it('shows what is written down and what is left out, once a voice is tagged', async () => {
   const user = userEvent.setup();
   renderScreen();
-  const strip = await screen.findByRole('img', { name: text(messages.timelineLabel) });
-  const blockNames = () => [...strip.children].map((block) => block.textContent);
-
-  // Neighbouring turns of one voice are one block; silences are blank.
-  expect(blockNames()).toEqual(['Voice 1', '', 'Voice 2', 'Voice 1']);
-  expect(screen.getByText('25:00')).not.toBeNull();
+  const lane = await within(row('Voice 1')).findByRole('img');
+  expect(lane.className).toBe('recording-voices__lane');
 
   await tag(user, 'Voice 1', 'Teacher');
-  expect(blockNames()).toEqual(['Teacher', '', 'Voice 2', 'Teacher']);
-  expect(global.fetch).toHaveBeenCalledWith(TIMELINE_URL);
+  expect(lane.className).toContain('--written');
+  expect(within(row('Voice 1')).getByText('95 min, written down')).not.toBeNull();
+
+  await tag(user, 'Voice 1', 'Translator');
+  expect(lane.className).toContain('--left-out');
+  expect(within(row('Voice 1')).getByText('95 min, left out')).not.toBeNull();
+});
+
+it('keeps room for the lanes while they load', async () => {
+  let load: (value: unknown) => void = () => {};
+  global.fetch = jest.fn(() => new Promise((resolve) => { load = resolve; })) as jest.Mock;
+  renderScreen();
+  expect(document.querySelectorAll('.recording-voices__lane')).toHaveLength(2);
+  expect(screen.queryByRole('img')).toBeNull();
+
+  load({ ok: true, json: async () => TIMELINE });
+  expect(await screen.findAllByRole('img')).toHaveLength(2);
+  expect(document.querySelectorAll('.recording-voices__lane')).toHaveLength(2);
 });
 
 it('works without a timeline', () => {
   renderScreen({ ...job, downloads: {} });
-  expect(screen.queryByRole('img', { name: text(messages.timelineLabel) })).toBeNull();
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(document.querySelector('.recording-voices__lane')).toBeNull();
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
@@ -125,11 +150,60 @@ it('plays a voice, and another of its samples on request', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Play a sample of Voice 1' }));
   expect(src()).toBe('https://s3.example/1-a.mp3');
-  expect(screen.getByRole('button', { name: 'Pause Voice 1' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Pause Voice 1' })).not.toBeNull();
 
-  await user.click(screen.getByRole('button', { name: text(messages.hearAnother) }));
+  await user.click(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' }));
   expect(src()).toBe('https://s3.example/1-b.mp3');
-  expect(screen.getByText(/Sample 2 of 2/)).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' }).getAttribute('aria-current')).toBe('true');
+
+  // Only one plays at a time.
+  await user.click(screen.getByRole('button', { name: 'Play a sample of Voice 2' }));
+  expect(src()).toBe('https://s3.example/2-a.mp3');
+  expect(screen.queryByRole('button', { name: 'Pause Voice 1' })).toBeNull();
+});
+
+it('goes on with a paused sample, and shows how far it is', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+  const audio = document.querySelector('audio') as HTMLAudioElement;
+  const setSource = jest.spyOn(audio, 'src', 'set');
+  const button = () => screen.getByRole('button', { name: /Voice 2$/ });
+
+  await user.click(button());
+  Object.defineProperty(audio, 'duration', { value: 20, configurable: true });
+  audio.currentTime = 5;
+  fireEvent.timeUpdate(audio);
+  expect(button().style.getPropertyValue('--recording-played')).toBe('25%');
+
+  await user.click(button()); // pause
+  await user.click(button());
+  expect(setSource).toHaveBeenCalledTimes(1); // not started again
+  expect(button().style.getPropertyValue('--recording-played')).toBe('25%');
+});
+
+it('still knows what is playing when the links are new, and asks for new ones when they have expired', async () => {
+  const user = userEvent.setup();
+  const onSamplesExpired = jest.fn();
+  const screenFor = (value: api.Job) => (
+    <IntlProvider locale="en">
+      <QueryClientProvider client={new QueryClient()}>
+        <TagVoicesScreen job={value} onTagged={jest.fn()} onSamplesExpired={onSamplesExpired} />
+      </QueryClientProvider>
+    </IntlProvider>
+  );
+  const { rerender } = render(screenFor(job));
+  await user.click(screen.getByRole('button', { name: 'Play a sample of Voice 2' }));
+
+  rerender(screenFor({
+    ...job,
+    speakerGroups: job.speakerGroups.map((group) => ({ ...group, samples: group.samples.map((url) => `${url}?new`) })),
+  }));
+  expect(screen.getByRole('button', { name: 'Pause Voice 2' })).not.toBeNull();
+
+  fireEvent.error(document.querySelector('audio') as HTMLAudioElement);
+  expect(onSamplesExpired).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Play a sample of Voice 2' }));
+  expect(document.querySelector('audio')?.getAttribute('src')).toBe('https://s3.example/2-a.mp3?new');
 });
 
 it('says how much teaching will be written down', async () => {
@@ -139,6 +213,9 @@ it('says how much teaching will be written down', async () => {
   expect(screen.getByText(text(messages.noTeacherYet))).not.toBeNull();
   await tag(user, 'Voice 1', 'Teacher');
   expect(screen.getByText(/^About 95 min of teaching will be written down\./)).not.toBeNull();
+  expect(screen.getByText('1 voice still to tag.')).not.toBeNull();
+  await tag(user, 'Voice 2', 'Translator');
+  expect(screen.queryByText(/still to tag/)).toBeNull();
 });
 
 it('asks for every voice to be tagged before continuing', async () => {
@@ -149,6 +226,9 @@ it('asks for every voice to be tagged before continuing', async () => {
   await submit(user);
 
   expect(screen.getAllByText(text(messages.errorUntagged))).toHaveLength(1);
+  expect(within(row('Voice 2')).getByText(text(messages.errorUntagged))).not.toBeNull();
+  // That is where the author is taken.
+  expect(document.activeElement).toBe(choice('Voice 2', 'Teacher'));
   expect(mockedApi.tagVoices).not.toHaveBeenCalled();
 });
 
@@ -191,78 +271,21 @@ it('shows Studio’s reason when the tags are refused', async () => {
   expect(onTagged).not.toHaveBeenCalled();
 });
 
-it('deepens a voice once tagged, and highlights the voice whose row is hovered', async () => {
-  const user = userEvent.setup();
+it('marks round times over the lanes', async () => {
   renderScreen();
-  const strip = await screen.findByRole('img', { name: text(messages.timelineLabel) });
-  const classes = () => [...strip.children].map((block) => block.className);
-
-  await tag(user, 'Voice 1', 'Teacher');
-  expect(classes()[0]).toContain('--tagged');
-  expect(classes()[2]).not.toContain('--tagged');
-
-  await user.hover(document.querySelectorAll('.recording-voices__voice')[1]);
-  expect(classes()[0]).toContain('--dim');
-  expect(classes()[2]).not.toContain('--dim');
+  await screen.findAllByRole('img');
+  expect([...document.querySelectorAll('.recording-voices__mark')].map((mark) => mark.textContent))
+    .toEqual(['0:00', '5:00', '10:00', '15:00', '20:00', '25:00']);
 });
 
-it('marks where each part starts, leaving out marks that would crowd', async () => {
-  renderScreen();
-  await screen.findByRole('img', { name: text(messages.timelineLabel) });
-  // Parts start at 0:00, 10:00, 10:40 and 20:00; 10:40 is too close to 10:00. The end is 25:00.
-  expect([...document.querySelectorAll('.recording-voices__tick')].map((tick) => tick.textContent))
-    .toEqual(['0:00', '10:00', '20:00', '25:00']);
-});
-
-it('says what each choice means, and shows the answer once chosen', async () => {
-  const user = userEvent.setup();
-  renderScreen();
-
-  await user.click(whoToggle('Voice 1'));
-  const menu = whoToggle('Voice 1').parentElement as HTMLElement;
-  expect(within(menu).getByRole('button', { name: /^Teacher/ }).textContent).toContain(text(messages.writtenDown));
-  expect(within(menu).getByRole('button', { name: /^Translator/ }).textContent).toContain(text(messages.notWrittenDown));
-
-  await user.click(within(menu).getByRole('button', { name: /^Translator/ }));
-  expect(whoToggle('Voice 1').textContent).toBe('Translator');
-  expect(whoToggle('Voice 1').className).toContain('--chosen');
-});
-
-it('says chanting is matched to the prayer texts when there are any', async () => {
-  const user = userEvent.setup();
-  renderScreen();
-  await user.click(whoToggle('Voice 1'));
-  let menu = whoToggle('Voice 1').parentElement as HTMLElement;
-  expect(within(menu).getByRole('button', { name: /^Chanting/ }).textContent).toContain(text(messages.notWrittenDown));
-  cleanup();
-
-  renderScreen({ ...job, prayerTexts: [{ id: 'p1', name: 'Heart Sutra' }] });
-  await user.click(whoToggle('Voice 1'));
-  menu = whoToggle('Voice 1').parentElement as HTMLElement;
-  expect(within(menu).getByRole('button', { name: /^Chanting/ }).textContent)
-    .toContain(text(messages.matchedToPrayers));
-});
-
-it('draws the waveform inside each part, quiet where no one speaks', async () => {
+it('draws how loud each voice is', async () => {
   renderScreen({ ...job, downloads: { timeline: TIMELINE_URL, waveform: WAVEFORM_URL } });
-  const strip = await screen.findByRole('img', { name: text(messages.timelineLabel) });
-  await waitFor(() => expect(strip.className).toContain('--wave'));
-
-  const heights = [...strip.children].map((block) => [...block.querySelectorAll('rect')]
-    .map((bar) => Number(bar.getAttribute('height'))));
-  // 200 bars over 25 minutes, shared out by time: 80 for the first 10 minutes, 5 for the silence...
-  expect(heights.map((bars) => bars.length)).toEqual([80, 5, 75, 40]);
-  expect(Math.max(...heights[1])).toBe(4);
-  expect(Math.min(...heights[0])).toBe(80);
-  // ... and the names still show.
-  expect([...strip.children].map((block) => block.textContent)).toEqual(['Voice 1', '', 'Voice 2', 'Voice 1']);
-});
-
-it('keeps the plain strip when there is no waveform', async () => {
-  renderScreen();
-  const strip = await screen.findByRole('img', { name: text(messages.timelineLabel) });
-  expect(strip.className).not.toContain('--wave');
-  expect(strip.querySelector('svg')).toBeNull();
+  await screen.findAllByRole('img');
+  expect(global.fetch).toHaveBeenCalledWith(WAVEFORM_URL);
+  const path = row('Voice 2').querySelector('.recording-voices__lane path')?.getAttribute('d') as string;
+  // It speaks for 560 of the 1500 seconds: that share of the bars.
+  expect(path.match(/M/g)).toHaveLength(59);
+  expect(path).toContain('0.0V100.0'); // as loud as it gets
 });
 
 describe('with prayer texts', () => {
@@ -280,10 +303,10 @@ describe('with prayer texts', () => {
     renderScreen(withPrayers);
 
     await tag(user, 'Voice 1', 'Teacher');
-    await tag(user, 'Voice 2', 'Chanting');
+    await tag(user, 'Voice 2', 'Chanting or prayers');
 
-    const voice = whoToggle('Voice 2').closest('li') as HTMLElement;
-    expect(within(voice).getByText('Will be matched to: Four Immeasurables, Refuge')).not.toBeNull();
+    expect(within(row('Voice 2')).getByText('80 min, written down')).not.toBeNull();
+    expect(within(row('Voice 2')).getByText('Will be matched to: Four Immeasurables, Refuge')).not.toBeNull();
     expect(screen.getByText(/^About 95 min of teaching and 80 min of chanting will be written down/)).not.toBeNull();
     expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull();
   });
@@ -307,8 +330,9 @@ describe('with prayer texts', () => {
     const user = userEvent.setup();
     renderScreen();
     await tag(user, 'Voice 1', 'Teacher');
-    await tag(user, 'Voice 2', 'Chanting');
+    await tag(user, 'Voice 2', 'Chanting or prayers');
 
+    expect(within(row('Voice 2')).getByText('80 min, left out')).not.toBeNull();
     expect(screen.queryByText(/Will be matched to/)).toBeNull();
     expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull();
     expect(screen.getByText(/^About 95 min of teaching will be written down/)).not.toBeNull();
