@@ -145,6 +145,35 @@ it('names the recording and its length', () => {
   expect(screen.getByText('60 min')).not.toBeNull();
 });
 
+describe('the recording, with its sound line', () => {
+  const soundLine = () => document.querySelector('.recording-processing__line--sound');
+  const recording = { originalFilename: 'Day 1.mp3', durationSeconds: 3600, progress: 40 };
+
+  it.each(['finding_speakers', 'cleaning', 'transcribing'] as const)('is shown while it is gone through: %s', (status) => {
+    renderScreen(job({ ...recording, status }, true));
+    expect(screen.getByText('Day 1.mp3')).not.toBeNull();
+    expect(soundLine()).not.toBeNull();
+  });
+
+  it.each(['suggesting', 'cutting_audio', 'writing_course'] as const)('isn’t while the course is made: %s', (status) => {
+    renderScreen(job({ ...recording, status, courseApproved: status !== 'suggesting' }, true));
+    expect(screen.queryByText('Day 1.mp3')).toBeNull();
+    expect(soundLine()).toBeNull();
+    // A plain bar says how far it is.
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+    expect(screen.getByText('40%')).not.toBeNull();
+  });
+
+  it('is there for a recording waiting for its turn, and not for a course that is', () => {
+    const { rerender } = renderScreen(job({ ...recording, status: 'queued' }, true));
+    expect(soundLine()).not.toBeNull();
+
+    rerender(screenFor(job({ ...recording, status: 'queued', courseApproved: true }, true)));
+    expect(soundLine()).toBeNull();
+    expect(screen.getByText(messages.notStarted.defaultMessage as string)).not.toBeNull();
+  });
+});
+
 it('starts a run by getting the recording ready, as the first tenth of the step', () => {
   const { rerender } = renderScreen(job({ status: 'cleaning', progress: 5 }));
   expect(stageState(messages.stagePrepare)).toContain('--current');

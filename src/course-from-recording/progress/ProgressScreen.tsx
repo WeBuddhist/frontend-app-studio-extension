@@ -4,6 +4,8 @@ import { Check } from '@openedx/paragon/icons';
 
 import type { Job } from '../data/api';
 import stepMessages from '../messages';
+import ProgressLine from '../ProgressLine';
+import type { Progress } from '../ProgressLine';
 import RecordingProgress from '../RecordingProgress';
 import { currentStep } from '../steps';
 import FormRow from '../upload/FormRow';
@@ -23,6 +25,11 @@ interface Stage {
 /** What the screen shows for the step the service is working on. */
 interface Phase {
   title: MessageDescriptor;
+  /**
+   * It works through the recording's sound, so the recording is shown, and its sound line fills. The last two steps
+   * make the course instead: a sound line would mean nothing there.
+   */
+  onSound: boolean;
   stages: Stage[];
   /** From where the percentage rises evenly, so the time left can be told from it. */
   evenFrom: number;
@@ -45,6 +52,7 @@ const phaseFor = (job: Job): Phase | null => {
     case 'findSpeakers':
       return {
         title: messages.findSpeakersTitle,
+        onSound: true,
         stages: [
           { name: messages.stagePrepare, end: PREPARED },
           { name: messages.stageListenVoices, end: 90, throughRecording: true },
@@ -58,6 +66,7 @@ const phaseFor = (job: Job): Phase | null => {
     case 'clean':
       return {
         title: messages.cleanTitle,
+        onSound: true,
         stages: [
           { name: messages.stagePrepare, end: PREPARED },
           { name: messages.stageLearnNoise, end: PREPARED + 1 },
@@ -71,6 +80,7 @@ const phaseFor = (job: Job): Phase | null => {
       const prayers = job.details.multipleSpeakers && (job.prayerTexts?.length ?? 0) > 0;
       return {
         title: messages.transcribeTitle,
+        onSound: true,
         stages: [
           ...(job.details.multipleSpeakers
             ? [{ name: prayers ? messages.stageTeacherAndChantingParts : messages.stageTeacherParts, end: 1 }] : []),
@@ -87,6 +97,7 @@ const phaseFor = (job: Job): Phase | null => {
     case 'shape':
       return {
         title: messages.suggestTitle,
+        onSound: false,
         stages: [{ name: messages.stageTopicBreaks, end: 30 }, { name: messages.stageDraftLessons, end: 100 }],
         evenFrom: 30,
         next: { step: stepMessages.stepShape, what: messages.nextShape },
@@ -95,6 +106,7 @@ const phaseFor = (job: Job): Phase | null => {
     case 'course':
       return {
         title: messages.buildTitle,
+        onSound: false,
         stages: [
           { name: messages.stagePrepare, end: PREPARED },
           { name: messages.stageCutAudio, end: 95 },
@@ -127,7 +139,7 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
   const length = job.durationSeconds ? Math.max(1, Math.round(job.durationSeconds / 60)) : null;
   const prayerCount = job.prayerTexts?.length ?? 0;
 
-  let state: 'waiting' | 'starting' | 'moving' | 'finishing' = 'moving';
+  let state: Progress['state'] = 'moving';
   let soFar = intl.formatMessage(messages.percent, { percent });
   if (queued) {
     state = 'waiting';
@@ -141,6 +153,15 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
     state = 'finishing';
     soFar = intl.formatMessage(messages.finishing);
   }
+
+  const progress: Progress = {
+    state,
+    percent,
+    label: title,
+    soFar,
+    left: state === 'moving' && minutesLeft !== null
+      ? intl.formatMessage(messages.minutesLeft, { minutes: minutesLeft }) : '',
+  };
 
   const stages = phase?.stages ?? [];
   // The part being done: the first that hasn't ended. The last one ends with the step, when this screen goes.
@@ -167,20 +188,18 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
         </p>
       </div>
 
-      <RecordingProgress
-        key={job.status} // the next step's line starts empty, instead of running back from full
-        filename={job.originalFilename}
-        about={[
-          length && intl.formatMessage(messages.recordingLength, { minutes: length }),
-          prayerCount > 0 && intl.formatMessage(messages.prayerTextCount, { count: prayerCount }),
-        ].filter(Boolean).join(', ')}
-        state={state}
-        percent={percent}
-        label={title}
-        soFar={soFar}
-        left={state === 'moving' && minutesLeft !== null
-          ? intl.formatMessage(messages.minutesLeft, { minutes: minutesLeft }) : ''}
-      />
+      {/* By status: the next step's line starts empty, instead of running back from full. */}
+      {phase && !phase.onSound ? <ProgressLine key={job.status} {...progress} /> : (
+        <RecordingProgress
+          key={job.status}
+          filename={job.originalFilename}
+          about={[
+            length && intl.formatMessage(messages.recordingLength, { minutes: length }),
+            prayerCount > 0 && intl.formatMessage(messages.prayerTextCount, { count: prayerCount }),
+          ].filter(Boolean).join(', ')}
+          {...progress}
+        />
+      )}
 
       {phase && (
         <div className="recording-processing__rows">
