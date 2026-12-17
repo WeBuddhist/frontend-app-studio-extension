@@ -107,9 +107,18 @@ describe('the time left', () => {
   });
 });
 
-it('says what the author does next, and that the page can be closed', () => {
+it.each(
+  ['queued', 'finding_speakers', 'cleaning', 'transcribing', 'suggesting', 'cutting_audio', 'writing_course'] as const,
+)('says that the page can be closed, in a notice that stands out: %s', (status) => {
+  renderScreen(job({ status, progress: 20 }, true));
+  const point = screen.getByText(messages.canClose.defaultMessage as string);
+  expect(point.tagName).toBe('STRONG');
+  expect(point.closest('.recording-processing__notice')?.textContent)
+    .toBe(`${messages.canClose.defaultMessage} ${messages.inBackground.defaultMessage}`);
+});
+
+it('says what the author does next', () => {
   const { rerender } = renderScreen(job({ status: 'finding_speakers', progress: 20 }, true));
-  expect(screen.getByText(messages.closeTab.defaultMessage as string)).not.toBeNull();
   expect(screen.getByRole('region', { name: messages.yourTurn.defaultMessage }).textContent)
     .toContain(`Tag voices${messages.nextTagVoices.defaultMessage}`);
 

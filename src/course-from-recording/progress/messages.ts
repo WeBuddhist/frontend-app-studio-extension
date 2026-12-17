@@ -8,7 +8,7 @@ const messages = defineMessages({
   },
   queuedIntro: {
     id: 'studio-extension.courseFromRecording.progress.queuedIntro',
-    defaultMessage: 'Recordings are processed one at a time, and yours starts as soon as the one before it is done. You can close this page meanwhile.',
+    defaultMessage: 'Recordings are processed one at a time, and yours starts as soon as the one before it is done.',
     description: 'Under "Waiting for its turn": explains the queue.',
   },
   findSpeakersTitle: {
@@ -101,10 +101,15 @@ const messages = defineMessages({
     defaultMessage: 'The new sections are in your course in Studio, as a draft.',
     description: 'After the course is built: where the author finds it.',
   },
-  closeTab: {
-    id: 'studio-extension.courseFromRecording.progress.closeTab',
-    defaultMessage: 'You can close this page: the work goes on without it.',
-    description: 'Under the title: processing continues without the page open.',
+  canClose: {
+    id: 'studio-extension.courseFromRecording.progress.canClose',
+    defaultMessage: 'You can close this page.',
+    description: 'In bold, in a notice under the title while the service works. “inBackground” follows it.',
+  },
+  inBackground: {
+    id: 'studio-extension.courseFromRecording.progress.inBackground',
+    defaultMessage: 'The work runs in the background. Come back any time.',
+    description: 'After “You can close this page.”: why, and that nothing is lost.',
   },
   stagePrepare: {
     id: 'studio-extension.courseFromRecording.progress.stagePrepare',

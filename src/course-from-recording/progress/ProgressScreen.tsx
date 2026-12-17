@@ -1,6 +1,6 @@
 import { useIntl } from '@edx/frontend-platform/i18n';
 import { Icon } from '@openedx/paragon';
-import { Check } from '@openedx/paragon/icons';
+import { Check, Info } from '@openedx/paragon/icons';
 
 import type { Job } from '../data/api';
 import stepMessages from '../messages';
@@ -183,8 +183,15 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
       <div className="recording-processing__intro">
         {/* Read out when the next step begins. */}
         <div role="status"><h2 className="recording-processing__title">{title}</h2></div>
-        <p className="recording-processing__lead">
-          {intl.formatMessage(queued ? messages.queuedIntro : messages.closeTab)}
+        {queued && <p className="recording-processing__lead">{intl.formatMessage(messages.queuedIntro)}</p>}
+        {/* What the author most needs to know here: nobody has to wait at this page. So it stands out. */}
+        <p className="recording-processing__notice">
+          <Icon src={Info} className="recording-processing__notice-icon" />
+          <span>
+            <strong>{intl.formatMessage(messages.canClose)}</strong>
+            {' '}
+            {intl.formatMessage(messages.inBackground)}
+          </span>
         </p>
       </div>
 
