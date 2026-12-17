@@ -24,6 +24,8 @@ interface RecordingSlotProps {
   kept: Job | null;
   /** The recording is all the page asks for now: the area is large, and takes a file dropped anywhere. */
   alone: boolean;
+  /** The recording has just been chosen, the first on this page. */
+  arriving: boolean;
   /** Studio's upload limit, for people ("2 GB"). */
   maxSize: string;
   error?: string;
@@ -35,7 +37,7 @@ interface RecordingSlotProps {
 
 /** Where the recording goes: drop it or pick it, then listen to it, and swap it for another. */
 const RecordingSlot = ({
-  file, kept, alone, maxSize, error = undefined, discarding, onChoose, onDiscardKept,
+  file, kept, alone, arriving, maxSize, error = undefined, discarding, onChoose, onDiscardKept,
 }: RecordingSlotProps) => {
   const intl = useIntl();
   const input = useRef<HTMLInputElement>(null);
@@ -117,7 +119,7 @@ const RecordingSlot = ({
 
   return (
     <div
-      className={`recording-upload__slot${alone ? ' recording-upload__slot--alone' : ''}${dragging ? ' recording-upload__slot--dragging' : ''}`}
+      className={`recording-upload__slot${alone ? ' recording-upload__slot--alone' : ''}${arriving ? ' recording-upload__slot--arriving' : ''}${dragging ? ' recording-upload__slot--dragging' : ''}`}
       {...dropTarget}
     >
       {/* The area is this input's label: a click anywhere on it, or Space on the input, opens the file picker. */}

@@ -140,7 +140,10 @@ const ProgressScreen = ({ job }: ProgressScreenProps) => {
             aria-valuenow={starting ? undefined : percent}
             aria-label={title}
           >
-            <div className="recording-processing__bar-fill" style={starting ? undefined : { width: `${percent}%` }} />
+            <div
+              className="recording-processing__bar-fill"
+              style={starting ? undefined : { transform: `translateX(${percent - 100}%)` }}
+            />
           </div>
           <span className="recording-processing__percent">
             {starting ? intl.formatMessage(messages.starting) : intl.formatMessage(messages.percent, { percent })}

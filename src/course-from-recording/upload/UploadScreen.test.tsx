@@ -69,6 +69,7 @@ it('asks only for the recording first, and the rest once it is there', async () 
 
   await chooseRecording(user);
 
+  expect(document.querySelector('.recording-upload__questions--arriving')).not.toBeNull();
   expect(screen.getByLabelText(text(messages.teacherLabel))).not.toBeNull();
   expect(screen.getByRole('group', { name: text(messages.speakersLabel) })).not.toBeNull();
   expect(screen.getByRole('group', { name: text(messages.teacherLanguageLabel) })).not.toBeNull();
@@ -187,6 +188,7 @@ it('shows how far the upload is, in place of the form', async () => {
 
   const bar = await screen.findByRole('progressbar', { name: text(messages.uploadingTitle) });
   expect(bar.getAttribute('aria-valuenow')).toBe('64');
+  expect((bar.firstElementChild as HTMLElement).style.transform).toBe('translateX(-36%)');
   expect(screen.getByText(text(messages.keepOpen))).not.toBeNull();
   expect(screen.queryByRole('button', { name: text(messages.submit) })).toBeNull();
 
@@ -209,6 +211,9 @@ it('can be cancelled while it uploads, with everything still filled in', async (
   expect(screen.getByLabelText(text(messages.teacherLabel))).toHaveProperty('value', 'Geshe Tenzin');
   expect(screen.getByText('Day 1 - Morning.mp3')).not.toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: text(messages.submit) }));
+  // The form is back, not new: it doesn't come in again.
+  expect(document.querySelector('.recording-upload__questions')).not.toBeNull();
+  expect(document.querySelector('.recording-upload__questions--arriving')).toBeNull();
   // The author stopped it: nothing went wrong.
   expect(screen.queryByText(text(messages.errorUpload))).toBeNull();
   expect(mockedApi.startJob).not.toHaveBeenCalled();

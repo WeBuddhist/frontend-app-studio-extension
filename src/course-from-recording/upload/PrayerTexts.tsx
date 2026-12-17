@@ -26,6 +26,8 @@ interface PrayerTextsProps {
   /** A problem with the files, from here or from Studio. */
   error: string;
   onError: (message: string) => void;
+  /** It comes onto the page now, because of the author's answer. */
+  arriving: boolean;
 }
 
 /**
@@ -33,7 +35,7 @@ interface PrayerTextsProps {
  * Optional; Studio reads and checks them when the job is created, with the same limits as here.
  */
 const PrayerTexts = ({
-  files, kept, onFilesChange, onKeptChange, error, onError,
+  files, kept, onFilesChange, onKeptChange, error, onError, arriving,
 }: PrayerTextsProps) => {
   const intl = useIntl();
   const input = useRef<HTMLInputElement>(null);
@@ -80,7 +82,7 @@ const PrayerTexts = ({
   return (
     <FormRow
       id="recording-prayers-heading"
-      className="recording-upload__prayers"
+      className={`recording-upload__prayers${arriving ? ' recording-upload__added' : ''}`}
       title={intl.formatMessage(messages.prayersHeading)}
       help={intl.formatMessage(messages.prayersHelp)}
       optional

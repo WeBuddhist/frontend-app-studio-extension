@@ -93,6 +93,9 @@ const UploadScreen = ({
   const [stopped, setStopped] = useState(false);
   const [phase, setPhase] = useState<Phase>('form');
   const [progress, setProgress] = useState(0);
+  // What has just come onto the page because of what the author did, so that it comes in with a little motion.
+  // Not what was there when the form opened, or opened again after an upload that stopped.
+  const [arriving, setArriving] = useState<'' | 'questions' | 'others'>('');
   // The job whose recording is in S3 but could not be started (e.g. Redis was down): trying again only
   // starts it, instead of uploading the whole recording again.
   const [uploaded, setUploaded] = useState<Job | null>(null);
@@ -152,7 +155,10 @@ const UploadScreen = ({
     if (!candidate) { return; }
     const problem = fileError(candidate);
     // A file that can't be used doesn't take the place of one that can.
-    if (!problem) { setFile(candidate); }
+    if (!problem) {
+      if (!file && !previous) { setArriving('questions'); }
+      setFile(candidate);
+    }
     setErrors((current) => ({ ...current, file: problem }));
   };
 
@@ -247,6 +253,7 @@ const UploadScreen = ({
     setStopped(false);
     setPrayerError('');
     if (!validate()) { return; }
+    setArriving('');
     if (keptRecording) {
       await startWithKeptRecording(keptRecording);
       return;
@@ -354,6 +361,7 @@ const UploadScreen = ({
         file={file}
         kept={keptRecording}
         alone={!asking}
+        arriving={arriving === 'questions'}
         maxSize={maxSize}
         error={errors.file}
         discarding={discarding}
@@ -362,7 +370,9 @@ const UploadScreen = ({
       />
 
       {asking && (
-        <div className="recording-upload__questions">
+        <div
+          className={`recording-upload__questions${arriving === 'questions' ? ' recording-upload__questions--arriving' : ''}`}
+        >
           <FormRow
             id="recording-speakers-heading"
             title={intl.formatMessage(messages.speakersLabel)}
@@ -388,6 +398,7 @@ const UploadScreen = ({
               value={speakers}
               onChange={(answer) => {
                 setSpeakers(answer);
+                setArriving(answer === 'many' ? 'others' : '');
                 onSpeakersChange?.(answer === 'many');
                 clearError('speakers');
               }}
@@ -422,7 +433,10 @@ const UploadScreen = ({
               />
             </div>
             {speakers === 'many' && (
-              <Form.Group controlId="recording-translator-language">
+              <Form.Group
+                controlId="recording-translator-language"
+                className={arriving === 'others' ? 'recording-upload__added' : undefined}
+              >
                 <Form.Label>
                   {intl.formatMessage(messages.translatorLanguageLabel)}{' '}
                   <span className="recording-upload__optional">{intl.formatMessage(messages.optional)}</span>
@@ -445,6 +459,7 @@ const UploadScreen = ({
               onKeptChange={setKeptPrayers}
               error={prayerError}
               onError={setPrayerError}
+              arriving={arriving === 'others'}
             />
           )}
 

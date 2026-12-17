@@ -52,7 +52,7 @@ const UploadingPanel = ({
   const title = intl.formatMessage(starting ? messages.startingTitle : messages.uploadingTitle);
 
   return (
-    <section className="recording-processing">
+    <section className="recording-processing recording-processing--arriving">
       <div className="recording-processing__header">
         <span className="recording-processing__activity" aria-hidden="true">
           <span /><span /><span /><span />
@@ -63,14 +63,18 @@ const UploadingPanel = ({
         </div>
       </div>
       <div
-        className={`recording-processing__bar${starting ? ' recording-processing__bar--starting' : ''}`}
+        className={`recording-processing__bar${starting ? ' recording-processing__bar--finishing' : ''}`}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={starting ? undefined : percent}
         aria-label={title}
       >
-        <div className="recording-processing__bar-fill" style={starting ? undefined : { width: `${percent}%` }} />
+        {/* Full while starting: all of the recording is there. */}
+        <div
+          className="recording-processing__bar-fill"
+          style={{ transform: `translateX(${(starting ? 100 : percent) - 100}%)` }}
+        />
       </div>
       <p className="recording-upload__sent">
         {!starting && (
