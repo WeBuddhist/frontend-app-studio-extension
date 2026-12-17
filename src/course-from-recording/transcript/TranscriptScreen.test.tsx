@@ -73,6 +73,7 @@ beforeEach(() => {
 
 it('shows every line with its time, and the parts not written down', async () => {
   renderScreen();
+  expect(screen.queryByText(/^Chanting:/)).toBeNull(); // no chanting written down, so no summary
 
   expect(await screen.findByText('ཕྱག་ཐལ་མོ་སྦྱར་ཏེ།')).not.toBeNull();
   expect(global.fetch).toHaveBeenCalledWith(TRANSCRIPT_URL);
@@ -340,4 +341,103 @@ it('waits for an open correction before suggesting, and says why suggesting fail
 
   expect(await screen.findByText('The transcript is not ready yet.')).not.toBeNull();
   expect(onSuggested).not.toHaveBeenCalled();
+});
+
+describe('chanting matched to the author’s prayer texts', () => {
+  const CHANTED = [
+    {
+      start: 0,
+      end: 8,
+      speaker: 'chanting',
+      text: 'བྱང་ཆུབ་སེམས་མཆོད།',
+      warnings: [],
+      prayer: {
+        name: 'Dedication', text: 'བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །', score: 0.86, weak: false,
+      },
+    },
+    {
+      start: 8,
+      end: 12,
+      speaker: 'chanting',
+      text: 'ཀ་ཁ་ག',
+      warnings: ['prayer: weak match'],
+      prayer: {
+        name: 'Refuge', text: 'སངས་རྒྱས་ཆོས་དང་།', score: 0.4, weak: true,
+      },
+    },
+    {
+      start: 12, end: 15, speaker: 'chanting', text: 'ཅ་ཆ་ཇ', warnings: ['prayer: no match'],
+    },
+    {
+      start: 15, end: 20, speaker: 'teacher', text: 'ཕྱག་ཐལ་མོ་སྦྱར་ཏེ།', warnings: [],
+    },
+  ];
+
+  beforeEach(() => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => CHANTED }) as jest.Mock;
+  });
+
+  it('shows the prayer as written, how well it matched, and what was heard on request', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    const line = await lineAt('0:00');
+    expect(within(line).getByText('Chanting or prayers · Dedication · matched 86%')).not.toBeNull();
+    expect(within(line).getByText('བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །')).not.toBeNull();
+    expect(within(line).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
+    // A prayer's own text isn't corrected here.
+    expect(within(line).queryByRole('button', { name: /^Edit/ })).toBeNull();
+
+    await user.click(within(line).getByRole('button', { name: text(messages.showHeard) }));
+    expect(within(line).getByText('བྱང་ཆུབ་སེམས་མཆོད།')).not.toBeNull();
+    await user.click(within(line).getByRole('button', { name: text(messages.hideHeard) }));
+    expect(within(line).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
+  });
+
+  it('downloads each prayer as written, on its line', async () => {
+    const verses = [{
+      ...CHANTED[0], prayer: { ...CHANTED[0].prayer!, text: 'བྱང་ཆུབ་སེམས་མཆོག། །\nམ་སྐྱེས་པ་རྣམས།' },
+    }];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => verses }) as jest.Mock;
+    const user = userEvent.setup();
+    let saved: Blob | undefined;
+    URL.createObjectURL = jest.fn((blob: Blob) => { saved = blob; return 'blob:transcript'; });
+    URL.revokeObjectURL = jest.fn();
+    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderScreen();
+    await lineAt('0:00');
+
+    await user.click(screen.getByRole('button', { name: text(messages.download) }));
+
+    const content = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(saved as Blob);
+    });
+    expect(content).toContain('[0:00] བྱང་ཆུབ་སེམས་མཆོག། ། / མ་སྐྱེས་པ་རྣམས།\n');
+  });
+
+  it('sums up how the chanting matched, above the lines', async () => {
+    renderScreen();
+    expect(await screen.findByText('Chanting: 1 line matched to Dedication · 2 to check')).not.toBeNull();
+  });
+
+  it('says when none of the chanting matched well', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => CHANTED.slice(1) }) as jest.Mock;
+    renderScreen();
+    expect(await screen.findByText('Chanting: none of it matched your prayer texts well · 2 to check')).not.toBeNull();
+  });
+
+  it('marks weak and missing matches to check, in plain words', async () => {
+    renderScreen();
+
+    const weak = await lineAt('0:08');
+    expect(weak.className).toContain('recording-transcript__line--check');
+    expect(weak.textContent).toContain(text(messages.checkPrayerWeak));
+    const none = await lineAt('0:12');
+    expect(within(none).getByText('Chanting or prayers · no prayer matched')).not.toBeNull();
+    expect(within(none).getByText('ཅ་ཆ་ཇ')).not.toBeNull();
+    expect(none.textContent).toContain(text(messages.checkPrayerNone));
+    expect((await lineAt('0:15')).className).not.toContain('--check');
+  });
 });

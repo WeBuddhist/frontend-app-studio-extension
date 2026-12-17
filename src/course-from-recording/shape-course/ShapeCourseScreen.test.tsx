@@ -999,6 +999,69 @@ describe('listening to a lesson’s recordings', () => {
     expect(audio.getAttribute('src')).toBe(`${CLEAN_URL}?again`);
   });
 
+  it('plays the chanting and prayers on their own, before the teacher', async () => {
+    // Prayers open the lesson; the teacher starts at 620.
+    const chanted = [
+      {
+        start: 600, end: 620, speaker: 'chanting', text: null, warnings: [],
+      },
+      ...LINES.map((line, index) => (index === 0 ? { ...line, start: 620 } : line)),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+
+    const prayers = await within(page).findByRole('button', { name: 'Play “Chanting and prayers”, 0:00 of 0:20' });
+    expect(within(page).getAllByRole('button', { name: /^Play “/ })[0]).toBe(prayers); // the first row
+    // The teacher's track no longer has the prayers: 10 s and 40 s, with the cut's short silence.
+    expect(within(page).getByRole('button', { name: 'Play “Teacher, in Tibetan”, 0:00 of 0:51' })).not.toBeNull();
+
+    await user.click(prayers);
+    expect((document.querySelector('audio') as HTMLAudioElement).currentTime).toBe(600);
+  });
+
+  it('names the prayers shown with the chanting, good matches only', async () => {
+    const chanted = [
+      {
+        start: 600,
+        end: 610,
+        speaker: 'chanting',
+        text: 'ཀ།',
+        warnings: [],
+        prayer: {
+          name: 'Refuge', text: 'སངས་རྒྱས།', score: 0.9, weak: false,
+        },
+      },
+      {
+        start: 610,
+        end: 620,
+        speaker: 'chanting',
+        text: 'ཁ།',
+        warnings: ['prayer: weak match'],
+        prayer: {
+          name: 'Dedication', text: 'བསྔོ།', score: 0.4, weak: true,
+        },
+      },
+      ...LINES.map((line, index) => (index === 0 ? { ...line, start: 620 } : line)),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+
+    expect(await within(page).findByText('Prayers shown with the chanting: Refuge')).not.toBeNull();
+  });
+
+  it('has no chanting row when no one chants', async () => {
+    const user = userEvent.setup();
+    renderScreen(listening());
+    const page = await listenPage(user);
+    await within(page).findByRole('button', { name: /^Play “Teacher, in Tibetan”/ });
+    expect(within(page).queryByRole('button', { name: /^Play “Chanting and prayers”/ })).toBeNull();
+    expect(within(page).queryByText(/^Prayers shown with the chanting/)).toBeNull();
+  });
+
   it('plays the lesson as recorded when the voices can’t be told apart', async () => {
     const user = userEvent.setup();
     renderScreen(listening({ clean: CLEAN_URL }));
@@ -1063,6 +1126,51 @@ describe('a lesson’s transcript', () => {
 
     await user.click(within(row).getByRole('button', { name: text(messages.hideTranscript) }));
     expect(within(row).queryByText('ཀ་ཁ།')).toBeNull();
+  });
+
+  it('shows chanting as a part, or as the prayer it matched well, never what speech-to-text heard', async () => {
+    const chanted: api.TranscriptLine[] = [
+      {
+        start: 0,
+        end: 8,
+        speaker: 'chanting',
+        text: 'བྱང་ཆུབ་སེམས་མཆོད།',
+        warnings: [],
+        prayer: {
+          name: 'Dedication', text: 'བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །\nམ་སྐྱེས་པ་རྣམས།', score: 0.9, weak: false,
+        },
+      },
+      {
+        start: 8,
+        end: 15,
+        speaker: 'chanting',
+        text: 'ཀ་ཁ་ག',
+        warnings: ['prayer: weak match'],
+        prayer: {
+          name: 'Refuge', text: 'སངས་རྒྱས།', score: 0.4, weak: true,
+        },
+      },
+      ...LINES.slice(2),
+    ];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => chanted }) as jest.Mock;
+    const user = userEvent.setup();
+    const value = draft();
+    value.sections[0].lessons[0] = { ...value.sections[0].lessons[0], firstLine: 0, lastLine: 2 };
+    value.sections[0].lessons[1] = { ...value.sections[0].lessons[1], firstLine: 3, lastLine: 3 };
+    renderScreen({ courseDraft: value, downloads: { transcriptJson: TRANSCRIPT_URL } });
+    await user.click(screen.getByRole('button', { name: 'Review the subsection “སྐྱབས་འགྲོ།”' }));
+    const row = lessonRow('སྐྱབས་འགྲོ།');
+    await user.click(within(row).getByRole('button', { name: text(messages.showTranscript) }));
+
+    expect(await within(row).findByText('Chanting or prayers · Dedication')).not.toBeNull();
+    const prayer = within(row).getByText(/^བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ།/);
+    expect(prayer.textContent).toBe('བྱང་ཆུབ་སེམས་མཆོག་རིན་པོ་ཆེ། །\nམ་སྐྱེས་པ་རྣམས།'); // its verse lines kept
+    expect(prayer.closest('li')?.className).not.toContain('--skipped');
+    // A weak match is a part, like the translator; what was heard is shown for neither.
+    expect(within(row).getByText('Chanting or prayers · 7 s').closest('li')?.className).toContain('--skipped');
+    expect(within(row).queryByText('བྱང་ཆུབ་སེམས་མཆོད།')).toBeNull();
+    expect(within(row).queryByText('ཀ་ཁ་ག')).toBeNull();
+    expect(within(row).queryByText('སངས་རྒྱས།')).toBeNull();
   });
 
   it('plays from a line’s time and marks the line being heard', async () => {

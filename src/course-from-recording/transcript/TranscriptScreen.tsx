@@ -23,6 +23,8 @@ const CHECK_REASONS: [string, Message][] = [
   ['too much text', messages.checkInvented],
   ['a phrase repeats', messages.checkRepeats],
   ['cut without a pause', messages.checkSplitWord],
+  ['prayer: weak match', messages.checkPrayerWeak],
+  ['prayer: no match', messages.checkPrayerNone],
 ];
 
 /** Who speaks in a part not written down, in words (also for the lesson transcripts on the shaping screen). */
@@ -65,6 +67,8 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [onlyToCheck, setOnlyToCheck] = useState(false);
+  // Chanting lines showing what speech-to-text heard, under the prayer as written.
+  const [heardShown, setHeardShown] = useState<number[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [suggestError, setSuggestError] = useState('');
   // The line being heard: highlighted, and its play button shows pause. Kept as the line, not the time,
@@ -172,11 +176,13 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
     }
   };
 
-  // The transcript as a text file, with the author's corrections.
+  // The transcript as a text file, with the author's corrections (and each matched prayer as written).
   const download = () => {
     const rows = lines.map((line, index) => {
       const speaker = SPEAKERS[line.speaker];
-      const text = textOf(index) ?? `(${speaker ? intl.formatMessage(speaker) : line.speaker}, ${duration(line)})`;
+      // One row per line: a prayer's verse lines are kept apart with " / ".
+      const text = line.prayer?.text.split('\n').join(' / ') ?? textOf(index)
+        ?? `(${speaker ? intl.formatMessage(speaker) : line.speaker}, ${duration(line)})`;
       return `[${clock(line.start)}] ${text}`;
     });
     const blob = new Blob([`${job.originalFilename}\n\n${rows.join('\n')}\n`], { type: 'text/plain;charset=utf-8' });
@@ -190,10 +196,68 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
 
+  // A line of chanting written down (only with prayer texts): the prayer it matched, as written, and what was
+  // heard on request. Not corrected here: the prayer's own text is what the course shows.
+  const chantingLine = (line: Line, index: number) => {
+    const speaker = SPEAKERS[line.speaker];
+    const who = speaker ? intl.formatMessage(speaker) : line.speaker;
+    const heardOpen = heardShown.includes(index);
+    const classes = [
+      'recording-transcript__line',
+      'recording-transcript__line--prayer',
+      toCheck(line, index) ? 'recording-transcript__line--check' : '',
+      index === heard ? 'recording-transcript__line--playing' : '',
+    ];
+    return (
+      <li key={index} className={classes.filter(Boolean).join(' ')}>
+        {playButton(line, index)}
+        <div className="recording-transcript__body">
+          <p className="recording-transcript__prayer-label">
+            {line.prayer
+              ? intl.formatMessage(messages.prayerMatched, {
+                speaker: who, name: line.prayer.name, score: Math.round(line.prayer.score * 100),
+              })
+              : intl.formatMessage(messages.prayerNotMatched, { speaker: who })}
+          </p>
+          <p className={`recording-transcript__text${line.prayer ? ' recording-transcript__text--prayer' : ''}`} lang="bo">
+            {line.prayer?.text ?? line.text}
+          </p>
+          {toCheck(line, index) && (
+            <p className="recording-transcript__note">
+              <strong>{intl.formatMessage(messages.toCheck)}</strong> {reasons(line).join(' ')}
+            </p>
+          )}
+          {line.prayer && (
+            <>
+              <Button
+                variant="link"
+                size="inline"
+                className="recording-transcript__prayer-toggle"
+                aria-expanded={heardOpen}
+                onClick={() => setHeardShown(
+                  heardOpen ? heardShown.filter((other) => other !== index) : [...heardShown, index],
+                )}
+              >
+                {intl.formatMessage(heardOpen ? messages.hideHeard : messages.showHeard)}
+              </Button>
+              {heardOpen && <p className="recording-transcript__prayer-heard" lang="bo">{line.text}</p>}
+            </>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   const shown = lines
     .map((line, index) => ({ line, index }))
     .filter(({ line, index }) => !onlyToCheck || toCheck(line, index));
   const leftToCheck = lines.filter(toCheck).length;
+  // The chanting written down (only with prayer texts): how much of it matched them well, and to which prayers.
+  const chanting = lines.map((line, index) => ({ line, index }))
+    .filter(({ line }) => line.speaker !== 'teacher' && line.text !== null);
+  const matched = chanting.filter(({ line }) => line.prayer && !line.prayer.weak);
+  const matchedNames = [...new Set(matched.map(({ line }) => line.prayer!.name))].join(', ');
+  const chantingToCheck = chanting.filter(({ line, index }) => toCheck(line, index)).length;
 
   return (
     <section className="recording-transcript" aria-labelledby="recording-transcript-title">
@@ -246,6 +310,16 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
             </Button>
           </div>
 
+          {chanting.length > 0 && (
+            <p className="recording-transcript__chanting-summary">
+              {matched.length > 0
+                ? intl.formatMessage(messages.chantingSummary, {
+                  matched: matched.length, names: matchedNames, toCheck: chantingToCheck,
+                })
+                : intl.formatMessage(messages.chantingNoneMatched, { toCheck: chantingToCheck })}
+            </p>
+          )}
+
           {error && editing === null && <Alert variant="danger">{error}</Alert>}
 
           <ol className="recording-transcript__lines">
@@ -265,6 +339,9 @@ const TranscriptScreen = ({ job, onLinksExpired, onSuggested }: TranscriptScreen
                     </span>
                   </li>
                 );
+              }
+              if (line.speaker !== 'teacher') {
+                return chantingLine(line, index);
               }
               const corrected = edits[index] !== undefined;
               const classes = [

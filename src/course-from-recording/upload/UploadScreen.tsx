@@ -10,11 +10,14 @@ import { AudioFile, Close, Upload } from '@openedx/paragon/icons';
 import {
   apiErrorMessage, createJob, reuseRecording, startJob, startOver, uploadFile,
 } from '../data/api';
-import type { Job, RecordingDetails, TeacherLanguage } from '../data/api';
+import type {
+  Job, PrayerTextSummary, PrayerUpload, RecordingDetails, TeacherLanguage,
+} from '../data/api';
 import {
   ACCEPTED_EXTENSIONS, checkFile, contentTypeOf, formatLimit, formatSize,
 } from '../data/files';
 import messages from './messages';
+import PrayerTexts from './PrayerTexts';
 
 type Speakers = '' | 'one' | 'many';
 type LanguageChoice = '' | TeacherLanguage | 'other';
@@ -59,6 +62,10 @@ const UploadScreen = ({
   const [year, setYear] = useState(before?.year ? String(before.year) : '');
   // Permission was already given for a kept recording.
   const [consent, setConsent] = useState(Boolean(keptRecording));
+  // Prayer texts: new files, and those of the started-over job (kept unless the author removes them).
+  const [prayerFiles, setPrayerFiles] = useState<File[]>([]);
+  const [keptPrayers, setKeptPrayers] = useState<PrayerTextSummary[]>(previous?.prayerTexts ?? []);
+  const [prayerError, setPrayerError] = useState('');
   const [discarding, setDiscarding] = useState(false);
 
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
@@ -140,13 +147,31 @@ const UploadScreen = ({
     year: year ? Number(year) : undefined,
   });
 
+  // Only chanting the author tags can be matched, and there are no tags with one speaker.
+  const prayers = (): PrayerUpload | undefined => (
+    speakers === 'many' && (prayerFiles.length || keptPrayers.length)
+      ? { files: prayerFiles, keep: keptPrayers.map((prayer) => prayer.id) }
+      : undefined
+  );
+
+  // Studio's answer to a request that failed: a problem with a prayer file is shown next to the prayer texts.
+  const showError = (error: unknown) => {
+    const message = apiErrorMessage(error, intl.formatMessage(messages.errorGeneric));
+    const data = (error as { response?: { data?: { field?: string } } })?.response?.data;
+    if (data && typeof data === 'object' && data.field === 'prayer_files') {
+      setPrayerError(message);
+    } else {
+      setSubmitError(message);
+    }
+  };
+
   // Start again with the kept recording: nothing to upload.
   const startWithKeptRecording = async (kept: Job) => {
     setPhase('starting');
     try {
-      onStarted(await reuseRecording(kept.id, details()));
+      onStarted(await reuseRecording(kept.id, details(), prayers()));
     } catch (error) {
-      setSubmitError(apiErrorMessage(error, intl.formatMessage(messages.errorGeneric)));
+      showError(error);
       setPhase('form');
     }
   };
@@ -177,6 +202,7 @@ const UploadScreen = ({
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitError('');
+    setPrayerError('');
     if (uploaded) {
       await start(uploaded);
       return;
@@ -197,9 +223,10 @@ const UploadScreen = ({
         file,
         contentType: contentTypeOf(file),
         details: details(),
+        prayers: prayers(),
       });
     } catch (error) {
-      setSubmitError(apiErrorMessage(error, intl.formatMessage(messages.errorGeneric)));
+      showError(error);
       setPhase('form');
       return;
     }
@@ -413,6 +440,18 @@ const UploadScreen = ({
           </Form.Group>
         </div>
       </section>
+
+      {speakers === 'many' && (
+        <PrayerTexts
+          files={prayerFiles}
+          kept={keptPrayers}
+          onFilesChange={setPrayerFiles}
+          onKeptChange={setKeptPrayers}
+          error={prayerError}
+          onError={setPrayerError}
+          disabled={busy}
+        />
+      )}
 
       <section className="recording-upload__section recording-upload__section--footer">
         <Form.Group isInvalid={!!errors.consent}>

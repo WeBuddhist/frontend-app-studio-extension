@@ -231,6 +231,51 @@ const messages = defineMessages({
     defaultMessage: 'Start again',
     description: 'Submit button when the recording is already uploaded.',
   },
+  prayersHeading: {
+    id: 'studio-extension.courseFromRecording.upload.prayersHeading',
+    defaultMessage: 'Prayers recited',
+    description: 'Heading above the picker for the texts of the prayers chanted in the recording.',
+  },
+  prayersHelp: {
+    id: 'studio-extension.courseFromRecording.upload.prayersHelp',
+    defaultMessage: 'If prayers are chanted in the recording, upload their texts. The chanting is written down and matched to them, so the course shows each prayer as written. Tag the chanting as “Chanting or prayers” when you tag the voices.',
+    description: 'Explains what the prayer texts are for.',
+  },
+  prayersRules: {
+    id: 'studio-extension.courseFromRecording.upload.prayersRules',
+    defaultMessage: '.txt or .docx, up to {count} files of {size} MB each',
+    description: 'Which prayer files can be uploaded.',
+  },
+  prayersAdd: {
+    id: 'studio-extension.courseFromRecording.upload.prayersAdd',
+    defaultMessage: 'Add prayer texts',
+    description: 'Button that opens the file picker for prayer texts.',
+  },
+  prayerFromLastTime: {
+    id: 'studio-extension.courseFromRecording.upload.prayerFromLastTime',
+    defaultMessage: 'From last time',
+    description: 'Shown next to a prayer text uploaded with the recording before the author started over.',
+  },
+  removePrayer: {
+    id: 'studio-extension.courseFromRecording.upload.removePrayer',
+    defaultMessage: 'Remove the prayer text {name}',
+    description: 'Accessible label of the button that removes a prayer text.',
+  },
+  errorPrayerType: {
+    id: 'studio-extension.courseFromRecording.upload.errorPrayerType',
+    defaultMessage: '{filename}: upload prayer texts as .txt or .docx files.',
+    description: 'A prayer file of another type was chosen.',
+  },
+  errorPrayerSize: {
+    id: 'studio-extension.courseFromRecording.upload.errorPrayerSize',
+    defaultMessage: '{filename} is larger than {size} MB.',
+    description: 'A prayer file over the size limit was chosen.',
+  },
+  errorPrayerCount: {
+    id: 'studio-extension.courseFromRecording.upload.errorPrayerCount',
+    defaultMessage: 'Upload at most {count} prayer texts.',
+    description: 'More prayer files were chosen than allowed.',
+  },
 });
 
 export default messages;

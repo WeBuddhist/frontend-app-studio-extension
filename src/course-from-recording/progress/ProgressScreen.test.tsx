@@ -109,3 +109,31 @@ it('while Studio writes the course, that is the part being worked on', () => {
   expect(stageState(messages.stageCutAudio)).toContain('--done');
   expect(stageState(messages.stageWriteCourse)).toContain('--current');
 });
+
+it('with prayer texts, transcribing includes the chanting and ends by matching it', () => {
+  const prayerTexts = [{ id: 'p1', name: 'Four Immeasurables' }];
+  renderScreen(job({ status: 'transcribing', progress: 10, prayerTexts }, true, 'bo'));
+
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    messages.stageTeacherAndChantingParts.defaultMessage,
+    messages.stageTranscribeWithChanting.defaultMessage,
+    messages.stageSpelling.defaultMessage,
+    messages.stageMatchPrayers.defaultMessage,
+  ]);
+});
+
+it('names how many prayer texts came with the recording, on every step', () => {
+  const prayerTexts = [{ id: 'p1', name: 'Four Immeasurables' }, { id: 'p2', name: 'Refuge' }];
+  renderScreen(job({
+    status: 'queued', originalFilename: 'Day 1.mp3', durationSeconds: 60, prayerTexts,
+  }, true));
+
+  expect(document.querySelector('.recording-processing__recording')?.textContent)
+    .toBe('Day 1.mp3 · 1 min · 2 prayer texts');
+});
+
+it('says nothing of prayers for a recording without them', () => {
+  renderScreen(job({ status: 'cleaning', progress: 20, originalFilename: 'Day 1.mp3' }, true));
+  expect(screen.queryByText(/prayer/)).toBeNull();
+  expect(screen.queryByText(messages.stageMatchPrayers.defaultMessage as string)).toBeNull();
+});

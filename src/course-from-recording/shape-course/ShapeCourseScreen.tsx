@@ -58,7 +58,10 @@ const isTransient = (error: unknown) => {
 type Message = typeof messages.title;
 type SaveState = 'saved' | 'saving' | 'failed';
 type ListField = 'keyPoints' | 'reflection';
-/** What is playing: one of a lesson's recordings ('bo', 'translator', 'whole') or one transcript line ('line'). */
+/**
+ * What is playing: one of a lesson's recordings ('recitation', 'bo', 'translator', 'whole') or one transcript line
+ * ('line').
+ */
 type Playing = { lesson: string, track: string };
 const keyOf = ({ lesson, track }: Playing) => `${lesson}:${track}`;
 
@@ -1002,6 +1005,29 @@ const ShapeCourseScreen = ({
   // A transcript line's time, which plays and pauses it: it plays its voice's recording of ``owner`` (the subsection
   // the line is in) from there, the same recording as the players over the transcript, so the two go together (one
   // shows what the other plays, and pausing either pauses both). While the line is being heard it shows ⏸.
+  // A line the teacher didn't say (the translator, chanting, a pause), as a part: who and how long. Chanting
+  // matched well to a prayer text shows the prayer as written, as the course will; what speech-to-text heard of
+  // chanting is rough, so it isn't shown here.
+  const partWords = (line: TranscriptLine, textClass: string) => {
+    const speaker = SPEAKERS[line.speaker];
+    const who = speaker ? intl.formatMessage(speaker) : line.speaker;
+    if (line.prayer && !line.prayer.weak) {
+      return (
+        <span className="recording-shape__transcript-prayer">
+          <span className="recording-shape__transcript-skipped">
+            {intl.formatMessage(messages.transcriptPrayer, { speaker: who, name: line.prayer.name })}
+          </span>
+          <span className={`${textClass} recording-shape__transcript-prayer-text`} lang="bo">{line.prayer.text}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="recording-shape__transcript-skipped">
+        {intl.formatMessage(messages.transcriptPart, { speaker: who, duration: partLength(line) })}
+      </span>
+    );
+  };
+
   const lineTime = (owner: DraftLesson, line: TranscriptLine, index: number) => {
     const time = clock(line.start);
     if (!clean) { return <span className="recording-shape__transcript-time">{time}</span>; }
@@ -1073,21 +1099,15 @@ const ShapeCourseScreen = ({
             const line = lines[index];
             if (!line) { return null; }
             const time = clock(line.start);
-            const speaker = SPEAKERS[line.speaker];
             const isBoundary = index === boundary;
             // Any line the teacher says can start the next subsection, but the first (nothing would be left above)
             // and the one it starts with already.
             const choosable = said(index) && index > lesson.firstLine && !isBoundary;
             let owner = '';
             if (boundary !== null) { owner = index >= boundary ? 'second' : 'first'; }
-            const words = line.text === null ? (
-              <span className="recording-shape__transcript-skipped">
-                {intl.formatMessage(messages.transcriptPart, {
-                  speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
-                  duration: partLength(line),
-                })}
-              </span>
-            ) : <span className="recording-shape__cut-text" lang="bo">{edits[index] ?? line.text}</span>;
+            const words = line.text === null || line.speaker !== 'teacher'
+              ? partWords(line, 'recording-shape__cut-text')
+              : <span className="recording-shape__cut-text" lang="bo">{edits[index] ?? line.text}</span>;
             return (
               <Fragment key={index}>
                 {isBoundary && (
@@ -1259,23 +1279,18 @@ const ShapeCourseScreen = ({
           {range(lesson.firstLine, lesson.lastLine).map((index) => {
             const line = lines[index];
             const now = index === nowLine;
-            const speaker = SPEAKERS[line.speaker];
+            const part = line.text === null || line.speaker !== 'teacher';
             const classes = [
               'recording-shape__transcript-line',
-              line.text === null ? 'recording-shape__transcript-line--skipped' : '',
+              part && !(line.prayer && !line.prayer.weak) ? 'recording-shape__transcript-line--skipped' : '',
               now ? 'recording-shape__transcript-line--now' : '',
             ];
             return (
               <li key={index} className={classes.filter(Boolean).join(' ')} aria-current={now ? 'true' : undefined}>
                 {lineTime(lesson, line, index)}
-                {line.text === null ? (
-                  <span className="recording-shape__transcript-skipped">
-                    {intl.formatMessage(messages.transcriptPart, {
-                      speaker: speaker ? intl.formatMessage(speaker) : line.speaker,
-                      duration: partLength(line),
-                    })}
-                  </span>
-                ) : <span className="recording-shape__transcript-text" lang="bo">{edits[index] ?? line.text}</span>}
+                {part
+                  ? partWords(line, 'recording-shape__transcript-text')
+                  : <span className="recording-shape__transcript-text" lang="bo">{edits[index] ?? line.text}</span>}
               </li>
             );
           })}
@@ -1328,8 +1343,9 @@ const ShapeCourseScreen = ({
     );
   };
 
-  // The lesson's recordings as the course will have them: the teacher's Tibetan and the translator's part, each on
-  // its own (worked out from who speaks when in the transcript). Without the transcript, the lesson as recorded.
+  // The lesson's recordings as the course will have them: the chanting and prayers, the teacher's Tibetan and the
+  // translator's part, each on its own (worked out from who speaks when in the transcript). Without the transcript,
+  // the lesson as recorded.
   const lessonPlayers = (lesson: DraftLesson) => {
     if (!clean) { return null; }
     if (!transcript.data && !transcript.isError && job.downloads?.transcriptJson) {
@@ -1338,6 +1354,12 @@ const ShapeCourseScreen = ({
     const tracks = transcript.data ? lessonTracks(transcript.data, lesson) : null;
     const rows = tracks
       ? [
+        tracks.recitation && trackRow(
+          lesson,
+          'recitation',
+          intl.formatMessage(messages.trackRecitation),
+          tracks.recitation,
+        ),
         tracks.bo && trackRow(lesson, 'bo', intl.formatMessage(messages.trackTeacher), tracks.bo),
         tracks.translator && trackRow(
           lesson,
@@ -1347,9 +1369,18 @@ const ShapeCourseScreen = ({
         ),
       ]
       : [trackRow(lesson, 'whole', intl.formatMessage(messages.trackWhole), [{ start: lesson.start, end: lesson.end }])];
+    // The prayers the course will show with the chanting: those the chanting in the lesson matched well.
+    const prayerNames = transcript.data ? [...new Set(transcript.data
+      .filter((line) => line.prayer && !line.prayer.weak && line.start >= lesson.start && line.start < lesson.end)
+      .map((line) => line.prayer!.name))] : [];
     return (
       <div className="recording-shape__tracks">
         <ul className="recording-shape__track-list">{rows}</ul>
+        {prayerNames.length > 0 && (
+          <p className="recording-shape__unit-note recording-shape__prayers-note">
+            {intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') })}
+          </p>
+        )}
         <p className="recording-shape__unit-note">{intl.formatMessage(messages.tracksNote)}</p>
       </div>
     );

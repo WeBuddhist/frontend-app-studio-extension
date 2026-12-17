@@ -38,7 +38,18 @@ export interface SpeakerGroup {
   samples: string[];
 }
 
-/** A practice question of a lesson: ``answer`` is the index of the right option. */
+/**
+ * The prayer a chanting line was matched to, from the author's prayer files: ``text`` is the prayer as written
+ * for that line, ``score`` 0-1 how well what was heard matched it. A ``weak`` match is for the author to check;
+ * the course leaves it out.
+ */
+export interface TranscriptPrayer {
+  name: string;
+  text: string;
+  score: number;
+  weak: boolean;
+}
+
 /** One line of the service's 3-transcript/transcript.json. ``text`` is null for a part not written down. */
 export interface TranscriptLine {
   start: number;
@@ -46,8 +57,17 @@ export interface TranscriptLine {
   speaker: string;
   text: string | null;
   warnings: string[];
+  /** Chanting only, when the author uploaded prayer texts and the line matched one of them. */
+  prayer?: TranscriptPrayer;
 }
 
+/** A prayer text the author uploaded with the recording (the name comes from the file name). */
+export interface PrayerTextSummary {
+  id: string;
+  name: string;
+}
+
+/** A practice question of a lesson: ``answer`` is the index of the right option. */
 export interface DraftQuestion {
   question: string;
   options: string[];
@@ -160,6 +180,8 @@ export interface Job {
   }[];
   /** Which save of the draft this is; the page sends it with its next change, so an older copy can't overwrite. */
   draftRevision?: number;
+  /** The prayers recited in the recording, from the author's files: the chanting is matched to them. */
+  prayerTexts?: PrayerTextSummary[];
   created: string;
   modified: string;
 }
@@ -170,12 +192,22 @@ export interface UploadTarget {
   headers: Record<string, string>;
 }
 
+/** Prayer texts to go with a new job: files to upload, and ids of an earlier job's prayers to keep. */
+export interface PrayerUpload {
+  files?: File[];
+  keep?: string[];
+}
+
 export interface NewJob {
   courseId: string;
   file: File;
   contentType: string;
   details: RecordingDetails;
+  prayers?: PrayerUpload;
 }
+
+/** The largest prayer file and how many (kept and new together) Studio accepts. */
+export const PRAYER_LIMITS = { files: 5, megabytes: 5, extensions: ['.txt', '.docx'] };
 
 export interface LatestJob {
   /** The course's latest job, or null if it has none yet. */
@@ -208,18 +240,33 @@ const detailsPayload = (details: RecordingDetails) => ({
   year: details.year,
 });
 
+/**
+ * POST ``body`` with the prayer texts: kept ones as ``keep_prayers``; with files the request is multipart, the body
+ * as JSON in its "data" field and each file as "prayer_files" (Studio reads and checks them before anything else).
+ */
+const postWithPrayers = (url: string, body: Record<string, unknown>, prayers: PrayerUpload = {}) => {
+  const payload = prayers.keep?.length ? { ...body, keep_prayers: prayers.keep } : body;
+  if (!prayers.files?.length) {
+    return getAuthenticatedHttpClient().post(url, payload);
+  }
+  const form = new FormData();
+  form.append('data', JSON.stringify(payload));
+  prayers.files.forEach((prayerFile) => form.append('prayer_files', prayerFile, prayerFile.name));
+  return getAuthenticatedHttpClient().post(url, form);
+};
+
 /** Create the job; the answer includes a signed link to upload the recording straight to S3. */
 export async function createJob({
-  courseId, file, contentType, details,
+  courseId, file, contentType, details, prayers,
 }: NewJob): Promise<{ job: Job; upload: UploadTarget }> {
-  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/`, {
+  const { data } = await postWithPrayers(`${getApiBaseUrl()}/jobs/`, {
     course_id: courseId,
     filename: file.name,
     content_type: contentType,
     size: file.size,
     consent: true,
     details: detailsPayload(details),
-  });
+  }, prayers);
   // The upload headers must be sent exactly as signed, so they are not camel-cased.
   return { job: camelCaseObject(data.job), upload: data.upload };
 }
@@ -302,11 +349,11 @@ export async function startOver(jobId: string, keepRecording: boolean): Promise<
 }
 
 /** Start a new job with the recording a started-over job kept; it is queued straight away. */
-export async function reuseRecording(jobId: string, details: RecordingDetails): Promise<Job> {
-  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/reuse-recording/`, {
+export async function reuseRecording(jobId: string, details: RecordingDetails, prayers?: PrayerUpload): Promise<Job> {
+  const { data } = await postWithPrayers(`${getApiBaseUrl()}/jobs/${jobId}/reuse-recording/`, {
     consent: true,
     details: detailsPayload(details),
-  });
+  }, prayers);
   return camelCaseObject(data.job);
 }
 

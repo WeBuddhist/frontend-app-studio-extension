@@ -1,22 +1,22 @@
 import type { DraftLesson, TranscriptLine } from '../data/api';
 
 /**
- * A lesson's two recordings as the course will have them, to listen to before they are cut: the teacher's
- * Tibetan and the translator's part, each heard on its own by playing just that voice's stretches of the cleaned
- * recording one after another.
+ * A lesson's recordings as the course will have them, to listen to before they are cut: the chanting and prayers,
+ * the teacher's Tibetan and the translator's part, each heard on its own by playing just that voice's stretches of
+ * the cleaned recording one after another.
  *
  * The same rules as the service's cut (wb-academy-studio-tool-service, course_from_recording/lessons.py), so
- * what is heard here is what the course will have: the teacher and chanting make the Tibetan track, the
- * translator the translator's; a turn must take up a second of the lesson to count; pieces closer than half a
- * second are one; pieces shorter than 1.5 s are left out (unless the teacher has nothing longer, as every lesson
- * has its Tibetan track). Only the cut's last touch isn't here: moving each switch to a nearby pause, which needs
- * the sound itself, so a piece may start or end a second differently in the course.
+ * what is heard here is what the course will have: the teacher makes the Tibetan track, chanting the recitation
+ * track, the translator the translator's; a turn must take up a second of the lesson to count; pieces closer than
+ * half a second are one; pieces shorter than 1.5 s are left out (unless the teacher has nothing longer, as every
+ * lesson has its Tibetan track). Only the cut's last touch isn't here: moving each switch to a nearby pause, which
+ * needs the sound itself, so a piece may start or end a second differently in the course.
  */
 
-export type TrackName = 'bo' | 'translator';
+export type TrackName = 'bo' | 'recitation' | 'translator';
 export interface Piece { start: number; end: number }
 
-const TRACK_OF: Record<string, TrackName> = { teacher: 'bo', chanting: 'bo', translator: 'translator' };
+const TRACK_OF: Record<string, TrackName> = { teacher: 'bo', chanting: 'recitation', translator: 'translator' };
 const MIN_OVERLAP = 1.0;
 const MERGE_GAP = 0.5;
 const MIN_PIECE = 1.5;

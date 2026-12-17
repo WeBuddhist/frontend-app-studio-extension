@@ -161,8 +161,8 @@ describe('a failed recording', () => {
 
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
-    expect(await screen.findByText('What went wrong: Monlam timed out')).not.toBeNull();
-    expect(screen.getByText('Recording: Day 1.mp3')).not.toBeNull();
+    expect(await screen.findByText('Monlam timed out')).not.toBeNull();
+    expect(screen.getByText('Day 1.mp3')).not.toBeNull();
   });
 
   it('can be tried again', async () => {
@@ -290,7 +290,7 @@ describe('starting over', () => {
 
     expect(mockedApi.reuseRecording).toHaveBeenCalledWith('job-1', expect.objectContaining({
       teacher: 'Geshe Tenzin', multipleSpeakers: false, teacherLanguage: 'bo', year: 2024,
-    }));
+    }), undefined); // no prayer texts with one speaker
     expect(await screen.findByRole('heading', { name: progressMessages.queuedTitle.defaultMessage })).not.toBeNull();
   });
 

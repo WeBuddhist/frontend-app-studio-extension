@@ -170,9 +170,16 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
       : intl.formatMessage(messages.durationMinutes, { minutes: Math.round(minutes) })
   );
 
-  const teacherMinutes = job.speakerGroups
-    .filter(({ group }) => labels[group] === 'teacher')
+  const minutesOf = (label: SpeakerLabel) => job.speakerGroups
+    .filter(({ group }) => labels[group] === label)
     .reduce((total, { minutes }) => total + minutes, 0);
+  const teacherMinutes = minutesOf('teacher');
+  // With prayer texts the chanting is written down too, and matched to them.
+  const prayerNames = (job.prayerTexts ?? []).map((prayer) => prayer.name);
+  const withPrayers = prayerNames.length > 0;
+  const chantingMinutes = withPrayers ? minutesOf('chanting') : 0;
+  const allTagged = job.speakerGroups.every(({ group }) => labels[group]);
+  const noChanting = withPrayers && allTagged && !Object.values(labels).includes('chanting');
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -203,7 +210,9 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
       <div className="recording-voices__header">
         <h2 className="recording-voices__title">{intl.formatMessage(messages.title)}</h2>
         <p className="recording-voices__intro">
-          {intl.formatMessage(messages.intro, { count: job.speakerGroups.length })}
+          {intl.formatMessage(withPrayers ? messages.introWithPrayers : messages.intro, {
+            count: job.speakerGroups.length,
+          })}
         </p>
       </div>
 
@@ -332,6 +341,8 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                   <Dropdown.Menu className="recording-voices__who-menu">
                     {LABELS.map(({ value, message, outcome }) => {
                       const chosen = labels[group] === value;
+                      // With prayer texts, the chanting is written down too, to match it to them.
+                      const result = value === 'chanting' && job.prayerTexts?.length ? messages.matchedToPrayers : outcome;
                       return (
                         <Dropdown.Item
                           key={value}
@@ -343,7 +354,7 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                         >
                           <span className="recording-voices__who-text">
                             <span className="recording-voices__who-label">{intl.formatMessage(message)}</span>
-                            <span className="recording-voices__who-outcome">{intl.formatMessage(outcome)}</span>
+                            <span className="recording-voices__who-outcome">{intl.formatMessage(result)}</span>
                           </span>
                           {chosen && <Icon src={Check} className="recording-voices__who-check" />}
                         </Dropdown.Item>
@@ -351,6 +362,11 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                     })}
                   </Dropdown.Menu>
                 </Dropdown>
+                {withPrayers && labels[group] === 'chanting' && (
+                  <p className="recording-voices__prayers-note">
+                    {intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') })}
+                  </p>
+                )}
                 {invalid && (
                   <p className="recording-voices__error" role="alert">{intl.formatMessage(messages.errorUntagged)}</p>
                 )}
@@ -362,13 +378,22 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
 
       <p className="recording-voices__tip">{intl.formatMessage(messages.splitTip)}</p>
 
+      {noChanting && (
+        <Alert variant="warning" className="recording-voices__alert recording-voices__alert--prayers">
+          {intl.formatMessage(messages.noChantingWarning)}
+        </Alert>
+      )}
+
       {error && <Alert variant="danger" className="recording-voices__alert">{error}</Alert>}
 
       <div className="recording-voices__footer">
         <span className="recording-voices__summary">
-          {teacherMinutes > 0
-            ? intl.formatMessage(messages.teacherSummary, { duration: duration(teacherMinutes) })
-            : intl.formatMessage(messages.noTeacherYet)}
+          {teacherMinutes > 0 && chantingMinutes > 0 && intl.formatMessage(messages.teacherChantingSummary, {
+            duration: duration(teacherMinutes), chanting: duration(chantingMinutes),
+          })}
+          {teacherMinutes > 0 && chantingMinutes === 0
+            && intl.formatMessage(messages.teacherSummary, { duration: duration(teacherMinutes) })}
+          {teacherMinutes === 0 && intl.formatMessage(messages.noTeacherYet)}
         </span>
         <Button type="submit" variant="primary" className="recording-voices__submit" disabled={saving}>
           {intl.formatMessage(saving ? messages.saving : messages.submit)}

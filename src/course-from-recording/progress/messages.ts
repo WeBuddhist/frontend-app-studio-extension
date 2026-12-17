@@ -109,7 +109,7 @@ const messages = defineMessages({
   stageCutAudio: {
     id: 'studio-extension.courseFromRecording.progress.stageCutAudio',
     defaultMessage: 'Cutting each subsection’s audio',
-    description: 'Part of building the course: the Tibetan and translator tracks of each subsection.',
+    description: 'Part of building the course: the chanting, Tibetan and translator tracks of each subsection.',
   },
   stageWriteCourse: {
     id: 'studio-extension.courseFromRecording.progress.stageWriteCourse',
@@ -120,6 +120,26 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.progress.stageSpelling',
     defaultMessage: 'Checking Tibetan spellings',
     description: 'Part of transcribing Tibetan recordings.',
+  },
+  stageTeacherAndChantingParts: {
+    id: 'studio-extension.courseFromRecording.progress.stageTeacherAndChantingParts',
+    defaultMessage: 'Picking out the teacher’s parts and the chanting',
+    description: 'Part of transcribing, when the author uploaded prayer texts.',
+  },
+  stageTranscribeWithChanting: {
+    id: 'studio-extension.courseFromRecording.progress.stageTranscribeWithChanting',
+    defaultMessage: 'Transcribing the teaching and the chanting',
+    description: 'Part of transcribing, when the author uploaded prayer texts.',
+  },
+  stageMatchPrayers: {
+    id: 'studio-extension.courseFromRecording.progress.stageMatchPrayers',
+    defaultMessage: 'Matching the chanting to your prayer texts',
+    description: 'Last part of transcribing, when the author uploaded prayer texts.',
+  },
+  prayerTextCount: {
+    id: 'studio-extension.courseFromRecording.progress.prayerTextCount',
+    defaultMessage: '{count, plural, one {# prayer text} other {# prayer texts}}',
+    description: 'Next to the recording being processed: how many prayer texts the author uploaded with it.',
   },
 });
 

@@ -66,6 +66,26 @@ const messages = defineMessages({
     defaultMessage: 'Silence',
     description: 'A silent stretch on the timeline.',
   },
+  introWithPrayers: {
+    id: 'studio-extension.courseFromRecording.tagVoices.introWithPrayers',
+    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}} in this recording. Play each one and choose who it is. The teacher is written down, and the chanting too, to match it to your prayer texts.',
+    description: 'Introduction of the tag voices screen when the author uploaded prayer texts.',
+  },
+  prayersNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.prayersNote',
+    defaultMessage: 'Will be matched to: {names}',
+    description: 'Under a voice tagged as chanting: the author’s prayer texts it will be matched to.',
+  },
+  noChantingWarning: {
+    id: 'studio-extension.courseFromRecording.tagVoices.noChantingWarning',
+    defaultMessage: 'You uploaded prayer texts, but no voice is tagged as “Chanting or prayers”, so nothing will be matched to them. If a voice is chanting, tag it that way.',
+    description: 'Shown when the author uploaded prayer texts but tagged no voice as chanting.',
+  },
+  teacherChantingSummary: {
+    id: 'studio-extension.courseFromRecording.tagVoices.teacherChantingSummary',
+    defaultMessage: 'About {duration} of teaching and {chanting} of chanting will be written down. Nothing is deleted from the original.',
+    description: 'How much will be transcribed when the author uploaded prayer texts and tagged chanting.',
+  },
   teacherSummary: {
     id: 'studio-extension.courseFromRecording.tagVoices.teacherSummary',
     defaultMessage: 'About {duration} of teaching will be written down. Nothing is deleted from the original.',
@@ -85,6 +105,11 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.tagVoices.notWrittenDown',
     defaultMessage: 'Not written down',
     description: 'Under the other choices: this voice is not transcribed.',
+  },
+  matchedToPrayers: {
+    id: 'studio-extension.courseFromRecording.tagVoices.matchedToPrayers',
+    defaultMessage: 'Written down and matched to your prayer texts',
+    description: 'Under the chanting choice, when the author uploaded prayer texts: the chanting is transcribed and matched.',
   },
   labelTeacher: {
     id: 'studio-extension.courseFromRecording.tagVoices.labelTeacher',
@@ -113,8 +138,8 @@ const messages = defineMessages({
   },
   submit: {
     id: 'studio-extension.courseFromRecording.tagVoices.submit',
-    defaultMessage: 'Write down the teaching',
-    description: 'Button that saves the tags and continues processing.',
+    defaultMessage: 'Transcribe',
+    description: 'Button that saves the tags and continues processing: the next step, Transcribe, in the step bar.',
   },
   saving: {
     id: 'studio-extension.courseFromRecording.tagVoices.saving',

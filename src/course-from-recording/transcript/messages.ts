@@ -81,6 +81,46 @@ const messages = defineMessages({
     defaultMessage: 'a word at the start or end may be cut.',
     description: 'Why a line is marked to check.',
   },
+  checkPrayerWeak: {
+    id: 'studio-extension.courseFromRecording.transcript.checkPrayerWeak',
+    defaultMessage: 'the chanting only partly matches this prayer, so it won’t be shown in the course.',
+    description: 'Why a chanting line is marked to check: its match to a prayer text is weak.',
+  },
+  checkPrayerNone: {
+    id: 'studio-extension.courseFromRecording.transcript.checkPrayerNone',
+    defaultMessage: 'the chanting matches none of your prayer texts. Learners will hear it without its text.',
+    description: 'Why a chanting line is marked to check: it matched no prayer text.',
+  },
+  prayerMatched: {
+    id: 'studio-extension.courseFromRecording.transcript.prayerMatched',
+    defaultMessage: '{speaker} · {name} · matched {score}%',
+    description: 'Label of a chanting line matched to one of the author’s prayer texts.',
+  },
+  prayerNotMatched: {
+    id: 'studio-extension.courseFromRecording.transcript.prayerNotMatched',
+    defaultMessage: '{speaker} · no prayer matched',
+    description: 'Label of a chanting line that matched none of the author’s prayer texts.',
+  },
+  chantingSummary: {
+    id: 'studio-extension.courseFromRecording.transcript.chantingSummary',
+    defaultMessage: 'Chanting: {matched, plural, one {# line} other {# lines}} matched to {names}{toCheck, plural, =0 {} other { · # to check}}',
+    description: 'Above the transcript, when the author uploaded prayer texts: how the chanting matched them.',
+  },
+  chantingNoneMatched: {
+    id: 'studio-extension.courseFromRecording.transcript.chantingNoneMatched',
+    defaultMessage: 'Chanting: none of it matched your prayer texts well{toCheck, plural, =0 {} other { · # to check}}',
+    description: 'Above the transcript, when no chanting line matched a prayer text well.',
+  },
+  showHeard: {
+    id: 'studio-extension.courseFromRecording.transcript.showHeard',
+    defaultMessage: 'What was heard',
+    description: 'Button that shows what speech-to-text wrote down for a chanting line, under the prayer text.',
+  },
+  hideHeard: {
+    id: 'studio-extension.courseFromRecording.transcript.hideHeard',
+    defaultMessage: 'Hide what was heard',
+    description: 'Button that hides what speech-to-text wrote down for a chanting line.',
+  },
   notWrittenDown: {
     id: 'studio-extension.courseFromRecording.transcript.notWrittenDown',
     defaultMessage: '{speaker} · {duration} · not written down',
