@@ -1,6 +1,8 @@
 import { getAuthenticatedHttpClient } from '@edx/frontend-platform/auth';
 
-import { apiErrorMessage, createJob, reuseRecording } from './api';
+import {
+  apiErrorMessage, createJob, reuseRecording, uploadFile,
+} from './api';
 
 jest.mock('@edx/frontend-platform', () => ({
   ...jest.requireActual('@edx/frontend-platform'),
@@ -65,4 +67,20 @@ describe('creating a job with prayer texts', () => {
     expect(url).toBe('https://studio.example/api/course-from-recording/v1/jobs/job-1/reuse-recording/');
     expect(JSON.parse(form.get('data'))).toMatchObject({ consent: true, details: { teacher: 'Geshe Tenzin' } });
   });
+});
+
+it('stops sending the recording when the upload is cancelled', async () => {
+  const send = jest.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(() => {});
+  const abort = jest.spyOn(XMLHttpRequest.prototype, 'abort').mockImplementation(function stop(this: XMLHttpRequest) {
+    this.onabort?.(new ProgressEvent('abort'));
+  });
+  const controller = new AbortController();
+  const target = { method: 'PUT', url: 'https://s3.example/signed', headers: {} };
+  const upload = uploadFile(target, new File(['audio'], 'Day 1.mp3'), jest.fn(), controller.signal);
+  expect(send).toHaveBeenCalled();
+
+  controller.abort();
+
+  await expect(upload).rejects.toThrow('Upload stopped');
+  expect(abort).toHaveBeenCalled();
 });

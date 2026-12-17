@@ -1,28 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, DragEvent, FormEvent } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 import { getConfig } from '@edx/frontend-platform';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
-  Alert, Button, Form, Icon, IconButton, ProgressBar,
+  Alert, Button, Form, Icon,
 } from '@openedx/paragon';
-import { AudioFile, Close, Upload } from '@openedx/paragon/icons';
+import { Error as ErrorIcon, Groups, Person } from '@openedx/paragon/icons';
 
+import ChoiceCards from '../ChoiceCards';
 import {
   apiErrorMessage, createJob, reuseRecording, startJob, startOver, uploadFile,
 } from '../data/api';
 import type {
   Job, PrayerTextSummary, PrayerUpload, RecordingDetails, TeacherLanguage,
 } from '../data/api';
-import {
-  ACCEPTED_EXTENSIONS, checkFile, contentTypeOf, formatLimit, formatSize,
-} from '../data/files';
+import { checkFile, contentTypeOf, formatLimit } from '../data/files';
+import FormRow from './FormRow';
 import messages from './messages';
-import PrayerTexts from './PrayerTexts';
+import NotStartedPanel from './NotStartedPanel';
+import PrayerTexts, { PRAYER_ERROR_ID } from './PrayerTexts';
+import RecordingSlot, { FILE_INPUT_ID } from './RecordingSlot';
+import UploadingPanel from './UploadingPanel';
 
 type Speakers = '' | 'one' | 'many';
-type LanguageChoice = '' | TeacherLanguage | 'other';
 type Field = 'file' | 'teacher' | 'speakers' | 'language' | 'year' | 'consent';
 type Phase = 'form' | 'uploading' | 'starting';
+
+/** Each question's control, in the order they are on the page: the first one with a problem gets the focus. */
+const CONTROLS: [Field, string][] = [
+  ['file', FILE_INPUT_ID],
+  ['speakers', 'recording-speakers-one'],
+  ['teacher', 'recording-teacher'],
+  ['language', 'recording-language-bo'],
+  ['year', 'recording-year'],
+  ['consent', 'recording-consent'],
+];
 
 interface UploadScreenProps {
   courseId: string;
@@ -38,15 +50,22 @@ interface UploadScreenProps {
   onPreviousChange?: (job: Job) => void;
 }
 
+const courseYear = (year: string): boolean => {
+  const number = Number(year);
+  return Number.isInteger(number) && number >= 1900 && number <= 2100;
+};
+
 /**
- * Step 1 of the tool: pick the recording, say who speaks and in which language, then upload it
- * straight to S3 and start processing.
+ * Step 1 of the tool: pick the recording, then say who speaks and in which language, then upload it
+ * straight to S3 and start processing. One thing at a time: the questions come once there is a recording.
  */
 const UploadScreen = ({
   courseId, maxUploadMb, onStarted, onSpeakersChange, previous = null, onPreviousChange,
 }: UploadScreenProps) => {
   const intl = useIntl();
-  const fileInput = useRef<HTMLInputElement>(null);
+  const submitProblem = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const upload = useRef<AbortController | null>(null);
   const before = previous?.details;
   // The recording of the started-over job, still in S3: used again without uploading it.
   const keptRecording = previous?.recordingKept ? previous : null;
@@ -55,7 +74,7 @@ const UploadScreen = ({
   const [teacher, setTeacher] = useState(before?.teacher ?? '');
   const speakersBefore: Speakers = before?.multipleSpeakers ? 'many' : 'one';
   const [speakers, setSpeakers] = useState<Speakers>(before ? speakersBefore : '');
-  const [language, setLanguage] = useState<LanguageChoice>(before?.teacherLanguage ?? '');
+  const [language, setLanguage] = useState<'' | TeacherLanguage>(before?.teacherLanguage ?? '');
   const [translatorLanguage, setTranslatorLanguage] = useState(before?.translatorLanguage ?? '');
   const [text, setText] = useState(before?.text ?? '');
   const [place, setPlace] = useState(before?.place ?? '');
@@ -70,11 +89,12 @@ const UploadScreen = ({
 
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [submitError, setSubmitError] = useState('');
+  // The upload itself stopped, so the same again may well work: offered right in the message.
+  const [stopped, setStopped] = useState(false);
   const [phase, setPhase] = useState<Phase>('form');
   const [progress, setProgress] = useState(0);
-  const [dragging, setDragging] = useState(false);
   // The job whose recording is in S3 but could not be started (e.g. Redis was down): trying again only
-  // starts it, instead of uploading the whole recording again. The form stays as it was sent.
+  // starts it, instead of uploading the whole recording again.
   const [uploaded, setUploaded] = useState<Job | null>(null);
   const maxSize = formatLimit(maxUploadMb);
 
@@ -91,50 +111,72 @@ const UploadScreen = ({
     return () => window.removeEventListener('beforeunload', warn);
   }, [phase]);
 
+  // A file dropped beside the drop areas would open in the browser's tab, and everything filled in be lost.
+  useEffect(() => {
+    const ignore = (event: Event) => event.preventDefault();
+    window.addEventListener('dragover', ignore);
+    window.addEventListener('drop', ignore);
+    return () => {
+      window.removeEventListener('dragover', ignore);
+      window.removeEventListener('drop', ignore);
+    };
+  }, []);
+
+  // Where the author goes on from: what went wrong, which may be far from the button they pressed; or, back from a
+  // cancelled upload, that button.
+  const sent = useRef(false);
+  useEffect(() => {
+    if (phase !== 'form') {
+      sent.current = true;
+      return;
+    }
+    if (submitError) {
+      submitProblem.current?.focus();
+    } else if (sent.current) {
+      (document.getElementById(PRAYER_ERROR_ID) ?? submitButton.current)?.focus();
+    }
+    sent.current = false;
+  }, [phase, submitError]);
+
   const clearError = (field: Field) => setErrors(({ [field]: _removed, ...rest }) => rest);
 
   const fileError = (candidate: File): string | undefined => {
     const problem = checkFile(candidate, maxUploadMb);
-    if (problem === 'type') { return intl.formatMessage(messages.errorFileType); }
-    if (problem === 'size') { return intl.formatMessage(messages.errorFileSize, { maxSize }); }
+    const { name: filename } = candidate;
+    if (problem === 'type') { return intl.formatMessage(messages.errorFileType, { filename }); }
+    if (problem === 'size') { return intl.formatMessage(messages.errorFileSize, { filename, maxSize }); }
     return undefined;
   };
 
   const chooseFile = (candidate: File | undefined) => {
     if (!candidate) { return; }
     const problem = fileError(candidate);
-    setFile(problem ? null : candidate);
+    // A file that can't be used doesn't take the place of one that can.
+    if (!problem) { setFile(candidate); }
     setErrors((current) => ({ ...current, file: problem }));
   };
 
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    chooseFile(event.dataTransfer.files[0]);
-  };
-
-  const languageError = (choice: LanguageChoice): string | undefined => {
-    if (!choice) { return intl.formatMessage(messages.errorLanguage); }
-    if (choice === 'other') { return intl.formatMessage(messages.errorLanguageUnsupported); }
-    return undefined;
-  };
+  const yearError = () => (!year || courseYear(year) ? undefined : intl.formatMessage(messages.errorYear));
 
   const validate = (): boolean => {
-    const yearNumber = Number(year);
     // A kept recording needs no file.
     const missingFile = keptRecording ? undefined : intl.formatMessage(messages.errorFileMissing);
     const found: Partial<Record<Field, string>> = {
       file: file ? fileError(file) : missingFile,
       teacher: teacher.trim() ? undefined : intl.formatMessage(messages.errorTeacher),
       speakers: speakers ? undefined : intl.formatMessage(messages.errorSpeakers),
-      language: languageError(language),
-      year: !year || (Number.isInteger(yearNumber) && yearNumber >= 1900 && yearNumber <= 2100)
-        ? undefined : intl.formatMessage(messages.errorYear),
+      language: language ? undefined : intl.formatMessage(messages.errorLanguage),
+      year: yearError(),
       consent: consent ? undefined : intl.formatMessage(messages.errorConsent),
     };
     const remaining = Object.fromEntries(Object.entries(found).filter(([, message]) => message));
     setErrors(remaining);
-    return Object.keys(remaining).length === 0;
+    const firstProblem = CONTROLS.find(([field]) => field in remaining);
+    if (!firstProblem) { return true; }
+    const control = document.getElementById(firstProblem[1]);
+    control?.focus({ preventScroll: true });
+    control?.scrollIntoView?.({ block: 'center' });
+    return false;
   };
 
   const details = (): RecordingDetails => ({
@@ -202,11 +244,8 @@ const UploadScreen = ({
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitError('');
+    setStopped(false);
     setPrayerError('');
-    if (uploaded) {
-      await start(uploaded);
-      return;
-    }
     if (!validate()) { return; }
     if (keptRecording) {
       await startWithKeptRecording(keptRecording);
@@ -214,6 +253,8 @@ const UploadScreen = ({
     }
     if (!file) { return; }
 
+    const controller = new AbortController();
+    upload.current = controller;
     setPhase('uploading');
     setProgress(0);
     let created;
@@ -226,14 +267,19 @@ const UploadScreen = ({
         prayers: prayers(),
       });
     } catch (error) {
+      if (controller.signal.aborted) { return; }
       showError(error);
       setPhase('form');
       return;
     }
+    // Cancelled before it began: the job stays "uploading", which Studio lets a new one replace.
+    if (controller.signal.aborted) { return; }
 
     try {
-      await uploadFile(created.upload, file, setProgress);
+      await uploadFile(created.upload, file, setProgress, controller.signal);
     } catch {
+      if (controller.signal.aborted) { return; }
+      setStopped(true);
       setSubmitError(intl.formatMessage(messages.errorUpload));
       setPhase('form');
       return;
@@ -242,17 +288,61 @@ const UploadScreen = ({
     await start(created.job);
   };
 
-  const optional = <span className="recording-upload__optional">{intl.formatMessage(messages.optional)}</span>;
-  // Nothing can change once the recording is uploaded: the job was created with these details and this file.
-  const busy = phase !== 'form' || Boolean(uploaded);
+  const cancelUpload = () => {
+    upload.current?.abort();
+    setPhase('form');
+  };
+
+  const courseUrl = `${getConfig().STUDIO_BASE_URL}/course/${courseId}`;
+
+  if (phase !== 'form') {
+    return (
+      <UploadingPanel
+        filename={keptRecording?.originalFilename ?? file?.name ?? ''}
+        size={file?.size ?? 0}
+        percent={progress}
+        starting={phase === 'starting'}
+        onCancel={cancelUpload}
+      />
+    );
+  }
+
+  if (uploaded) {
+    return (
+      <NotStartedPanel
+        filename={file?.name ?? ''}
+        reason={submitError}
+        courseUrl={courseUrl}
+        onRetry={() => start(uploaded)}
+      />
+    );
+  }
+
+  // After starting over the details are there already, to be corrected, also before there is a recording.
+  const asking = Boolean(file || previous);
+  const feedback = (field: Field) => errors[field] && (
+    <Form.Control.Feedback type="invalid" icon={<Icon src={ErrorIcon} className="recording-upload__error-icon" />}>
+      {errors[field]}
+    </Form.Control.Feedback>
+  );
 
   return (
     <Form className="recording-upload" onSubmit={onSubmit} noValidate>
+      <div className="recording-upload__intro">
+        <h2 className="recording-upload__title">{intl.formatMessage(messages.title)}</h2>
+        <p className="recording-upload__lead">{intl.formatMessage(messages.intro)}</p>
+      </div>
       {submitError && (
-        <Alert variant="danger" className="recording-upload__alert">
-          {submitError}
-          {uploaded && <p className="mb-0 mt-2">{intl.formatMessage(messages.uploadedNotStarted)}</p>}
-        </Alert>
+        <div ref={submitProblem} tabIndex={-1} className="recording-upload__problem">
+          <Alert variant="danger" className="mb-0">
+            <div className="recording-upload__problem-text">
+              <span>{submitError}</span>
+              {stopped && (
+                <Button type="submit" variant="outline-primary" size="sm">{intl.formatMessage(messages.tryAgain)}</Button>
+              )}
+            </div>
+          </Alert>
+        </div>
       )}
       {previous && (
         <p className="recording-upload__again" role="status">
@@ -260,242 +350,166 @@ const UploadScreen = ({
         </p>
       )}
 
-      <section className="recording-upload__section">
-        <h2 className="recording-upload__heading">{intl.formatMessage(messages.recordingHeading)}</h2>
-        <input
-          ref={fileInput}
-          type="file"
-          accept={ACCEPTED_EXTENSIONS.join(',')}
-          className="recording-upload__file-input sr-only"
-          data-testid="recording-file-input"
-          onChange={(event: ChangeEvent<HTMLInputElement>) => {
-            chooseFile(event.target.files?.[0]);
-            // eslint-disable-next-line no-param-reassign
-            event.target.value = ''; // so choosing the same file again still fires onChange
-          }}
-          disabled={busy}
-        />
-        {keptRecording && (
-          <div className="recording-upload__file recording-upload__file--kept">
-            <Icon src={AudioFile} className="recording-upload__file-icon" />
-            <div className="recording-upload__file-text">
-              <span className="recording-upload__file-name">{keptRecording.originalFilename}</span>
-              <span className="recording-upload__file-size">
-                {formatSize(keptRecording.fileSize)}
-                <span aria-hidden="true"> · </span>
-                {intl.formatMessage(messages.alreadyUploaded)}
-              </span>
-            </div>
-            {!busy && (
-              <Button
-                variant="link"
-                size="sm"
-                className="recording-upload__replace"
-                disabled={discarding}
-                onClick={() => discardKeptRecording(keptRecording)}
-              >
-                {intl.formatMessage(messages.useDifferentRecording)}
-              </Button>
-            )}
-          </div>
-        )}
-        {!keptRecording && (file ? (
-          <div className="recording-upload__file">
-            <Icon src={AudioFile} className="recording-upload__file-icon" />
-            <div className="recording-upload__file-text">
-              <span className="recording-upload__file-name">{file.name}</span>
-              <span className="recording-upload__file-size">{formatSize(file.size)}</span>
-            </div>
-            {!busy && (
-              <IconButton
-                src={Close}
-                iconAs={Icon}
-                alt={intl.formatMessage(messages.removeFile, { filename: file.name })}
-                onClick={() => setFile(null)}
-              />
-            )}
-          </div>
-        ) : (
-          <div
-            role="button"
-            tabIndex={0}
-            className={`recording-upload__drop${dragging ? ' recording-upload__drop--active' : ''}${errors.file ? ' recording-upload__drop--invalid' : ''}`}
-            onClick={() => fileInput.current?.click()}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                fileInput.current?.click();
-              }
-            }}
-            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
+      <RecordingSlot
+        file={file}
+        kept={keptRecording}
+        alone={!asking}
+        maxSize={maxSize}
+        error={errors.file}
+        discarding={discarding}
+        onChoose={chooseFile}
+        onDiscardKept={discardKeptRecording}
+      />
+
+      {asking && (
+        <div className="recording-upload__questions">
+          <FormRow
+            id="recording-speakers-heading"
+            title={intl.formatMessage(messages.speakersLabel)}
+            help={intl.formatMessage(messages.speakersHelp)}
           >
-            <Icon src={Upload} className="recording-upload__drop-icon" />
-            <span className="recording-upload__drop-prompt">{intl.formatMessage(messages.dropPrompt)}</span>
-            <span className="recording-upload__drop-rules">
-              {intl.formatMessage(messages.fileRules, { maxSize })}
-            </span>
-          </div>
-        ))}
-        {errors.file && <p className="recording-upload__error" role="alert">{errors.file}</p>}
-      </section>
-
-      <section className="recording-upload__section">
-        <h2 className="recording-upload__heading">{intl.formatMessage(messages.aboutHeading)}</h2>
-
-        <Form.Group controlId="recording-teacher" isInvalid={!!errors.teacher}>
-          <Form.Label>{intl.formatMessage(messages.teacherLabel)}</Form.Label>
-          <Form.Control
-            value={teacher}
-            disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => { setTeacher(event.target.value); clearError('teacher'); }}
-          />
-          {errors.teacher && <Form.Control.Feedback type="invalid">{errors.teacher}</Form.Control.Feedback>}
-        </Form.Group>
-
-        <Form.Group isInvalid={!!errors.speakers}>
-          <Form.Label>{intl.formatMessage(messages.speakersLabel)}</Form.Label>
-          <Form.RadioSet
-            name="recording-speakers"
-            value={speakers}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => {
-              setSpeakers(event.target.value as Speakers);
-              onSpeakersChange?.(event.target.value === 'many');
-              clearError('speakers');
-            }}
-          >
-            <Form.Radio value="one" disabled={busy}>{intl.formatMessage(messages.oneSpeaker)}</Form.Radio>
-            <Form.Radio value="many" disabled={busy}>{intl.formatMessage(messages.multipleSpeakers)}</Form.Radio>
-          </Form.RadioSet>
-          {speakers === 'many' && (
-            <p className="recording-upload__help">{intl.formatMessage(messages.multipleSpeakersHelp)}</p>
-          )}
-          {errors.speakers && <Form.Control.Feedback type="invalid">{errors.speakers}</Form.Control.Feedback>}
-        </Form.Group>
-
-        <div className="recording-upload__grid">
-          <Form.Group controlId="recording-language" isInvalid={!!errors.language}>
-            <Form.Label>{intl.formatMessage(messages.teacherLanguageLabel)}</Form.Label>
-            <Form.Control
-              as="select"
-              value={language}
-              disabled={busy}
-              onChange={(event: ChangeEvent<HTMLSelectElement>) => {
-                const choice = event.target.value as LanguageChoice;
-                setLanguage(choice);
-                // Say straight away that another language isn't supported, not only on submit.
-                setErrors(({ language: _removed, ...rest }) => (
-                  choice === 'other' ? { ...rest, language: languageError(choice) } : rest
-                ));
+            <ChoiceCards<'one' | 'many'>
+              name="recording-speakers"
+              labelledBy="recording-speakers-heading"
+              choices={[
+                {
+                  value: 'one',
+                  icon: Person,
+                  label: intl.formatMessage(messages.oneSpeaker),
+                  help: intl.formatMessage(messages.oneSpeakerHelp),
+                },
+                {
+                  value: 'many',
+                  icon: Groups,
+                  label: intl.formatMessage(messages.multipleSpeakers),
+                  help: intl.formatMessage(messages.multipleSpeakersHelp),
+                },
+              ]}
+              value={speakers}
+              onChange={(answer) => {
+                setSpeakers(answer);
+                onSpeakersChange?.(answer === 'many');
+                clearError('speakers');
               }}
-            >
-              <option value="">{intl.formatMessage(messages.choose)}</option>
-              <option value="bo">{intl.formatMessage(messages.languageTibetan)}</option>
-              <option value="en">{intl.formatMessage(messages.languageEnglish)}</option>
-              <option value="other">{intl.formatMessage(messages.languageOther)}</option>
-            </Form.Control>
-            {errors.language && <Form.Control.Feedback type="invalid">{errors.language}</Form.Control.Feedback>}
-          </Form.Group>
+              error={feedback('speakers')}
+            />
+          </FormRow>
+
+          <FormRow id="recording-teacher-heading" title={intl.formatMessage(messages.teacherHeading)}>
+            <Form.Group controlId="recording-teacher" isInvalid={!!errors.teacher}>
+              <Form.Label>{intl.formatMessage(messages.teacherLabel)}</Form.Label>
+              <Form.Control
+                value={teacher}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => { setTeacher(event.target.value); clearError('teacher'); }}
+              />
+              {feedback('teacher')}
+            </Form.Group>
+            <div>
+              <p id="recording-language-label" className="recording-upload__label">
+                {intl.formatMessage(messages.teacherLanguageLabel)}
+              </p>
+              <ChoiceCards<TeacherLanguage>
+                name="recording-language"
+                labelledBy="recording-language-label"
+                choices={[
+                  { value: 'bo', label: intl.formatMessage(messages.languageTibetan) },
+                  { value: 'en', label: intl.formatMessage(messages.languageEnglish) },
+                ]}
+                value={language}
+                onChange={(answer) => { setLanguage(answer); clearError('language'); }}
+                note={intl.formatMessage(messages.teacherLanguageHelp)}
+                error={feedback('language')}
+              />
+            </div>
+            {speakers === 'many' && (
+              <Form.Group controlId="recording-translator-language">
+                <Form.Label>
+                  {intl.formatMessage(messages.translatorLanguageLabel)}{' '}
+                  <span className="recording-upload__optional">{intl.formatMessage(messages.optional)}</span>
+                </Form.Label>
+                <Form.Control
+                  value={translatorLanguage}
+                  placeholder={intl.formatMessage(messages.translatorLanguagePlaceholder)}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setTranslatorLanguage(event.target.value)}
+                />
+                <Form.Text>{intl.formatMessage(messages.translatorLanguageHelp)}</Form.Text>
+              </Form.Group>
+            )}
+          </FormRow>
 
           {speakers === 'many' && (
-            <Form.Group controlId="recording-translator-language">
-              <Form.Label>{intl.formatMessage(messages.translatorLanguageLabel)} {optional}</Form.Label>
-              <Form.Control
-                value={translatorLanguage}
-                disabled={busy}
-                placeholder={intl.formatMessage(messages.translatorLanguagePlaceholder)}
-                onChange={(event: ChangeEvent<HTMLInputElement>) => setTranslatorLanguage(event.target.value)}
-              />
-            </Form.Group>
+            <PrayerTexts
+              files={prayerFiles}
+              kept={keptPrayers}
+              onFilesChange={setPrayerFiles}
+              onKeptChange={setKeptPrayers}
+              error={prayerError}
+              onError={setPrayerError}
+            />
           )}
 
-          <Form.Group controlId="recording-text">
-            <Form.Label>{intl.formatMessage(messages.textLabel)} {optional}</Form.Label>
-            <Form.Control
-              value={text}
-              disabled={busy}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setText(event.target.value)}
-            />
-          </Form.Group>
+          <FormRow
+            id="recording-more-heading"
+            title={intl.formatMessage(messages.moreHeading)}
+            help={intl.formatMessage(messages.moreHelp)}
+            optional
+          >
+            <div className="recording-upload__line">
+              <Form.Group controlId="recording-text">
+                <Form.Label>{intl.formatMessage(messages.textLabel)}</Form.Label>
+                <Form.Control
+                  value={text}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setText(event.target.value)}
+                />
+              </Form.Group>
+              <Form.Group controlId="recording-place">
+                <Form.Label>{intl.formatMessage(messages.placeLabel)}</Form.Label>
+                <Form.Control
+                  value={place}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setPlace(event.target.value)}
+                />
+              </Form.Group>
+              <Form.Group controlId="recording-year" isInvalid={!!errors.year}>
+                <Form.Label>{intl.formatMessage(messages.yearLabel)}</Form.Label>
+                <Form.Control
+                  value={year}
+                  inputMode="numeric"
+                  maxLength={4}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => { setYear(event.target.value); clearError('year'); }}
+                  // Said once the author has typed it and moves on, not only at the end.
+                  onBlur={() => setErrors((current) => ({ ...current, year: yearError() }))}
+                />
+                {feedback('year')}
+              </Form.Group>
+            </div>
+          </FormRow>
 
-          <Form.Group controlId="recording-place">
-            <Form.Label>{intl.formatMessage(messages.placeLabel)} {optional}</Form.Label>
-            <Form.Control
-              value={place}
-              disabled={busy}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setPlace(event.target.value)}
-            />
-          </Form.Group>
-
-          <Form.Group controlId="recording-year" isInvalid={!!errors.year}>
-            <Form.Label>{intl.formatMessage(messages.yearLabel)} {optional}</Form.Label>
-            <Form.Control
-              value={year}
-              inputMode="numeric"
-              disabled={busy}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => { setYear(event.target.value); clearError('year'); }}
-            />
-            {errors.year && <Form.Control.Feedback type="invalid">{errors.year}</Form.Control.Feedback>}
-          </Form.Group>
+          <FormRow id="recording-consent-heading" title={intl.formatMessage(messages.consentHeading)}>
+            <Form.Group isInvalid={!!errors.consent}>
+              <Form.Checkbox
+                id="recording-consent"
+                checked={consent}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => { setConsent(event.target.checked); clearError('consent'); }}
+              >
+                {intl.formatMessage(messages.consentLabel)}
+              </Form.Checkbox>
+              {feedback('consent')}
+            </Form.Group>
+          </FormRow>
         </div>
-      </section>
-
-      {speakers === 'many' && (
-        <PrayerTexts
-          files={prayerFiles}
-          kept={keptPrayers}
-          onFilesChange={setPrayerFiles}
-          onKeptChange={setKeptPrayers}
-          error={prayerError}
-          onError={setPrayerError}
-          disabled={busy}
-        />
       )}
 
-      <section className="recording-upload__section recording-upload__section--footer">
-        <Form.Group isInvalid={!!errors.consent}>
-          <Form.Checkbox
-            checked={consent}
-            disabled={busy}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => { setConsent(event.target.checked); clearError('consent'); }}
-          >
-            {intl.formatMessage(messages.consentLabel)}
-          </Form.Checkbox>
-          {errors.consent && <Form.Control.Feedback type="invalid">{errors.consent}</Form.Control.Feedback>}
-        </Form.Group>
-
-        <p className="recording-upload__note">{intl.formatMessage(messages.backgroundNote)}</p>
-
-        {phase !== 'form' && keptRecording && (
-          <div className="recording-upload__progress" aria-live="polite">
-            <span className="recording-upload__progress-label">{intl.formatMessage(messages.starting)}</span>
-          </div>
+      <div className="recording-upload__actions">
+        <p className="recording-upload__note">
+          {intl.formatMessage(asking ? messages.backgroundNote : messages.nextUp)}
+        </p>
+        <Button variant="tertiary" href={courseUrl}>{intl.formatMessage(messages.cancel)}</Button>
+        {asking && (
+          <Button type="submit" variant="primary" ref={submitButton} disabled={discarding}>
+            {intl.formatMessage(keptRecording ? messages.submitKept : messages.submit)}
+          </Button>
         )}
-        {phase !== 'form' && file && !keptRecording && (
-          <div className="recording-upload__progress" aria-live="polite">
-            <span className="recording-upload__progress-label">
-              {phase === 'starting'
-                ? intl.formatMessage(messages.starting)
-                : intl.formatMessage(messages.uploading, { filename: file.name })}
-            </span>
-            <ProgressBar now={progress} label={`${progress}%`} />
-            <span className="recording-upload__progress-hint">{intl.formatMessage(messages.keepOpen)}</span>
-          </div>
-        )}
-        {(!busy || (uploaded && phase === 'form')) && (
-          <div className="recording-upload__actions">
-            <Button variant="tertiary" href={`${getConfig().STUDIO_BASE_URL}/course/${courseId}`}>
-              {intl.formatMessage(messages.cancel)}
-            </Button>
-            <Button type="submit" variant="primary" disabled={discarding}>
-              {intl.formatMessage(
-                (uploaded && messages.submitUploaded) || (keptRecording && messages.submitKept) || messages.submit,
-              )}
-            </Button>
-          </div>
-        )}
-      </section>
+      </div>
     </Form>
   );
 };

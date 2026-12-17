@@ -1,65 +1,135 @@
 import { defineMessages } from '@edx/frontend-platform/i18n';
 
 const messages = defineMessages({
-  recordingHeading: {
-    id: 'studio-extension.courseFromRecording.upload.recordingHeading',
-    defaultMessage: 'Recording',
-    description: 'Heading above the file picker.',
+  title: {
+    id: 'studio-extension.courseFromRecording.upload.title',
+    defaultMessage: 'Upload the recording',
+    description: 'Title of the upload screen.',
+  },
+  intro: {
+    id: 'studio-extension.courseFromRecording.upload.intro',
+    defaultMessage: 'The teaching is written down from it, then shaped into a course outline for you to check.',
+    description: 'Under the title: what the tool does with the recording.',
   },
   dropPrompt: {
     id: 'studio-extension.courseFromRecording.upload.dropPrompt',
-    defaultMessage: 'Drop the recording here, or choose a file',
-    description: 'Text inside the area where the author drops or picks the audio file.',
+    defaultMessage: 'Drop the recording anywhere on this page',
+    description: 'Inside the area for the audio file, on the page that only asks for it.',
+  },
+  dropPromptHere: {
+    id: 'studio-extension.courseFromRecording.upload.dropPromptHere',
+    defaultMessage: 'Drop the recording here',
+    description: 'Inside the area for the audio file, when the questions are on the page too.',
+  },
+  browse: {
+    id: 'studio-extension.courseFromRecording.upload.browse',
+    defaultMessage: 'Choose a file',
+    description: 'Button inside the drop area that opens the file picker.',
+  },
+  nextUp: {
+    id: 'studio-extension.courseFromRecording.upload.nextUp',
+    defaultMessage: 'Next: who speaks, and in which language.',
+    description: 'Under the drop area, before a recording is chosen: what the page asks then.',
   },
   fileRules: {
     id: 'studio-extension.courseFromRecording.upload.fileRules',
     defaultMessage: 'MP3, WAV, M4A, FLAC or OGG, up to {maxSize}',
     description: 'Which audio files can be uploaded.',
   },
-  removeFile: {
-    id: 'studio-extension.courseFromRecording.upload.removeFile',
-    defaultMessage: 'Remove {filename}',
-    description: 'Accessible label of the button that removes the chosen file.',
+  replaceFile: {
+    id: 'studio-extension.courseFromRecording.upload.replaceFile',
+    defaultMessage: 'Choose a different file',
+    description: 'Button beside the chosen recording: pick another one instead.',
   },
-  aboutHeading: {
-    id: 'studio-extension.courseFromRecording.upload.aboutHeading',
-    defaultMessage: 'About the recording',
-    description: 'Heading above the questions about the recording.',
+  playRecording: {
+    id: 'studio-extension.courseFromRecording.upload.playRecording',
+    defaultMessage: 'Play the recording',
+    description: 'Accessible name of the play button beside the chosen recording.',
+  },
+  pauseRecording: {
+    id: 'studio-extension.courseFromRecording.upload.pauseRecording',
+    defaultMessage: 'Pause the recording',
+    description: 'Accessible name of the pause button beside the chosen recording.',
+  },
+  seekRecording: {
+    id: 'studio-extension.courseFromRecording.upload.seekRecording',
+    defaultMessage: 'Position in the recording',
+    description: 'Accessible name of the bar that moves through the chosen recording.',
+  },
+  recordingTime: {
+    id: 'studio-extension.courseFromRecording.upload.recordingTime',
+    defaultMessage: '{time} / {total}',
+    description: 'Time played of the chosen recording and its length, e.g. "0:12 / 1:30:00".',
+  },
+  recordingTimeSpoken: {
+    id: 'studio-extension.courseFromRecording.upload.recordingTimeSpoken',
+    defaultMessage: '{time} of {total}',
+    description: 'The same, read out by screen readers.',
+  },
+  unplayable: {
+    id: 'studio-extension.courseFromRecording.upload.unplayable',
+    defaultMessage: 'This browser can’t play this kind of file. You can still upload it.',
+    description: 'Instead of the player, when the browser cannot play the chosen recording.',
+  },
+  moreHeading: {
+    id: 'studio-extension.courseFromRecording.upload.moreHeading',
+    defaultMessage: 'More about the teaching',
+    description: 'Heading above the optional details: text, place and year.',
+  },
+  moreHelp: {
+    id: 'studio-extension.courseFromRecording.upload.moreHelp',
+    defaultMessage: 'SherabAI takes these into account when it suggests the course.',
+    description: 'Under "More about the teaching": what the details are for.',
+  },
+  teacherHeading: {
+    id: 'studio-extension.courseFromRecording.upload.teacherHeading',
+    defaultMessage: 'The teacher',
+    description: 'Heading beside the teacher’s name and language.',
   },
   teacherLabel: {
     id: 'studio-extension.courseFromRecording.upload.teacherLabel',
-    defaultMessage: 'Teacher',
-    description: 'Label of the teacher name field.',
+    defaultMessage: 'Name',
+    description: 'Label of the teacher name field, under the heading "The teacher".',
   },
   speakersLabel: {
     id: 'studio-extension.courseFromRecording.upload.speakersLabel',
-    defaultMessage: 'How many people speak?',
+    defaultMessage: 'Who speaks?',
     description: 'Question about whether the recording has one speaker or more.',
+  },
+  speakersHelp: {
+    id: 'studio-extension.courseFromRecording.upload.speakersHelp',
+    defaultMessage: 'With others in it, you’ll first say which voice is the teacher.',
+    description: 'Under "Who speaks?".',
   },
   oneSpeaker: {
     id: 'studio-extension.courseFromRecording.upload.oneSpeaker',
     defaultMessage: 'Only the teacher',
     description: 'Answer: the recording has one speaker.',
   },
+  oneSpeakerHelp: {
+    id: 'studio-extension.courseFromRecording.upload.oneSpeakerHelp',
+    defaultMessage: 'Everything is written down.',
+    description: 'Under "Only the teacher".',
+  },
   multipleSpeakers: {
     id: 'studio-extension.courseFromRecording.upload.multipleSpeakers',
-    defaultMessage: 'More than one person, for example a teacher and a translator',
+    defaultMessage: 'The teacher and others',
     description: 'Answer: the recording has several speakers.',
   },
   multipleSpeakersHelp: {
     id: 'studio-extension.courseFromRecording.upload.multipleSpeakersHelp',
-    defaultMessage: 'You will listen to each voice and say which one is the teacher. Only the teacher is transcribed.',
-    description: 'Explains what happens with recordings that have several speakers.',
+    defaultMessage: 'A translator, students or chanting.',
+    description: 'Under "The teacher and others".',
   },
   teacherLanguageLabel: {
     id: 'studio-extension.courseFromRecording.upload.teacherLanguageLabel',
-    defaultMessage: 'Language the teacher speaks',
-    description: 'Label of the teacher language choice.',
+    defaultMessage: 'Language spoken',
+    description: 'Question about the language the teacher speaks.',
   },
-  choose: {
-    id: 'studio-extension.courseFromRecording.upload.choose',
-    defaultMessage: 'Choose…',
-    description: 'Empty first option of a dropdown.',
+  teacherLanguageHelp: {
+    id: 'studio-extension.courseFromRecording.upload.teacherLanguageHelp',
+    defaultMessage: 'Other languages aren’t supported yet.',
+    description: 'Under the languages to choose from, Tibetan and English.',
   },
   languageTibetan: {
     id: 'studio-extension.courseFromRecording.upload.languageTibetan',
@@ -71,20 +141,20 @@ const messages = defineMessages({
     defaultMessage: 'English',
     description: 'Language option.',
   },
-  languageOther: {
-    id: 'studio-extension.courseFromRecording.upload.languageOther',
-    defaultMessage: 'Another language',
-    description: 'Language option for anything other than Tibetan and English.',
-  },
   translatorLanguageLabel: {
     id: 'studio-extension.courseFromRecording.upload.translatorLanguageLabel',
-    defaultMessage: 'Language of the translation',
-    description: 'Label of the translator language field.',
+    defaultMessage: 'Translated into',
+    description: 'Label of the field for the language the translator speaks.',
+  },
+  translatorLanguageHelp: {
+    id: 'studio-extension.courseFromRecording.upload.translatorLanguageHelp',
+    defaultMessage: 'Names the translation’s audio in the course.',
+    description: 'Under the language of the translation: what it is used for.',
   },
   translatorLanguagePlaceholder: {
     id: 'studio-extension.courseFromRecording.upload.translatorLanguagePlaceholder',
-    defaultMessage: 'Ladakhi',
-    description: 'Example value for the translator language field.',
+    defaultMessage: 'For example, Ladakhi',
+    description: 'Example in the empty field for the language of the translation.',
   },
   textLabel: {
     id: 'studio-extension.courseFromRecording.upload.textLabel',
@@ -106,15 +176,20 @@ const messages = defineMessages({
     defaultMessage: '(optional)',
     description: 'Shown after the label of an optional field.',
   },
+  consentHeading: {
+    id: 'studio-extension.courseFromRecording.upload.consentHeading',
+    defaultMessage: 'Permission',
+    description: 'Heading beside the tick box about permission.',
+  },
   consentLabel: {
     id: 'studio-extension.courseFromRecording.upload.consentLabel',
     defaultMessage: 'I have permission to use this recording to make a course.',
-    description: 'Checkbox the author must tick before uploading.',
+    description: 'Tick box the author must tick before uploading.',
   },
   backgroundNote: {
     id: 'studio-extension.courseFromRecording.upload.backgroundNote',
-    defaultMessage: 'Processing runs in the background and takes a while for long recordings. You can close this page once the upload has finished and come back later.',
-    description: 'Explains that processing continues without the page open.',
+    defaultMessage: 'Once the upload has finished you can close this page. Long recordings take a while.',
+    description: 'Note beside the submit button.',
   },
   cancel: {
     id: 'studio-extension.courseFromRecording.upload.cancel',
@@ -126,20 +201,35 @@ const messages = defineMessages({
     defaultMessage: 'Upload and start',
     description: 'Button that uploads the recording and starts processing it.',
   },
-  uploading: {
-    id: 'studio-extension.courseFromRecording.upload.uploading',
-    defaultMessage: 'Uploading {filename}',
-    description: 'Shown above the upload progress bar.',
+  uploadingTitle: {
+    id: 'studio-extension.courseFromRecording.upload.uploadingTitle',
+    defaultMessage: 'Uploading your recording',
+    description: 'Title while the recording uploads.',
   },
-  starting: {
-    id: 'studio-extension.courseFromRecording.upload.starting',
-    defaultMessage: 'Starting…',
-    description: 'Shown after the upload, while the job is being queued.',
+  uploadedSoFar: {
+    id: 'studio-extension.courseFromRecording.upload.uploadedSoFar',
+    defaultMessage: '{percent}% of {size}',
+    description: 'How much of the recording is uploaded, e.g. "64% of 412 MB".',
+  },
+  startingTitle: {
+    id: 'studio-extension.courseFromRecording.upload.startingTitle',
+    defaultMessage: 'Starting',
+    description: 'Title once the recording is uploaded and processing is being started.',
   },
   keepOpen: {
     id: 'studio-extension.courseFromRecording.upload.keepOpen',
     defaultMessage: 'Keep this page open until the upload finishes.',
-    description: 'Shown under the upload progress bar.',
+    description: 'Hint while uploading.',
+  },
+  minutesLeft: {
+    id: 'studio-extension.courseFromRecording.upload.minutesLeft',
+    defaultMessage: '{minutes, plural, =0 {Less than a minute left} one {About # minute left} other {About # minutes left}}',
+    description: 'How long the rest of the upload should take at its speed so far.',
+  },
+  cancelUpload: {
+    id: 'studio-extension.courseFromRecording.upload.cancelUpload',
+    defaultMessage: 'Cancel upload',
+    description: 'Button that stops the upload and goes back to the form.',
   },
   errorFileMissing: {
     id: 'studio-extension.courseFromRecording.upload.errorFileMissing',
@@ -148,12 +238,12 @@ const messages = defineMessages({
   },
   errorFileType: {
     id: 'studio-extension.courseFromRecording.upload.errorFileType',
-    defaultMessage: 'Choose an MP3, WAV, M4A, FLAC or OGG audio file.',
-    description: 'Error when the chosen file is not a supported audio file.',
+    defaultMessage: '{filename} can’t be used. Choose an MP3, WAV, M4A, FLAC or OGG file.',
+    description: 'Error when the chosen file is not one of the supported audio types.',
   },
   errorFileSize: {
     id: 'studio-extension.courseFromRecording.upload.errorFileSize',
-    defaultMessage: 'The file is larger than {maxSize}.',
+    defaultMessage: '{filename} is larger than {maxSize}.',
     description: 'Error when the chosen file is too large.',
   },
   errorTeacher: {
@@ -163,18 +253,13 @@ const messages = defineMessages({
   },
   errorSpeakers: {
     id: 'studio-extension.courseFromRecording.upload.errorSpeakers',
-    defaultMessage: 'Say how many people speak.',
-    description: 'Error when the speakers question is not answered.',
+    defaultMessage: 'Say who speaks in the recording.',
+    description: 'Error when the question about speakers is not answered.',
   },
   errorLanguage: {
     id: 'studio-extension.courseFromRecording.upload.errorLanguage',
-    defaultMessage: 'Choose the language the teacher speaks.',
+    defaultMessage: 'Choose the teacher’s language.',
     description: 'Error when no teacher language was chosen.',
-  },
-  errorLanguageUnsupported: {
-    id: 'studio-extension.courseFromRecording.upload.errorLanguageUnsupported',
-    defaultMessage: 'Only Tibetan and English recordings are supported for now.',
-    description: 'Shown when the teacher speaks a language the tool cannot transcribe.',
   },
   errorYear: {
     id: 'studio-extension.courseFromRecording.upload.errorYear',
@@ -189,7 +274,12 @@ const messages = defineMessages({
   errorUpload: {
     id: 'studio-extension.courseFromRecording.upload.errorUpload',
     defaultMessage: 'The upload stopped. Check your connection and try again.',
-    description: 'Error when sending the file to storage failed.',
+    description: 'Error when the upload to storage failed.',
+  },
+  tryAgain: {
+    id: 'studio-extension.courseFromRecording.upload.tryAgain',
+    defaultMessage: 'Try again',
+    description: 'Button in the message that the upload stopped: upload again.',
   },
   errorGeneric: {
     id: 'studio-extension.courseFromRecording.upload.errorGeneric',
@@ -208,23 +298,43 @@ const messages = defineMessages({
   },
   alreadyUploaded: {
     id: 'studio-extension.courseFromRecording.upload.alreadyUploaded',
-    defaultMessage: 'Already uploaded',
-    description: 'Next to a recording kept when starting over: it is not uploaded again.',
+    defaultMessage: '{size}, already uploaded',
+    description: 'Under the name of a recording kept when starting over: its size, and that it needs no upload.',
   },
   useDifferentRecording: {
     id: 'studio-extension.courseFromRecording.upload.useDifferentRecording',
-    defaultMessage: 'Delete it and use a different recording',
-    description: 'Deletes the kept recording so another can be uploaded.',
+    defaultMessage: 'Use a different recording',
+    description: 'Button beside a recording kept when starting over.',
+  },
+  discardQuestion: {
+    id: 'studio-extension.courseFromRecording.upload.discardQuestion',
+    defaultMessage: 'Delete the uploaded recording? To use it later, you’d have to upload it again.',
+    description: 'Asked before the kept recording is deleted.',
+  },
+  discardConfirm: {
+    id: 'studio-extension.courseFromRecording.upload.discardConfirm',
+    defaultMessage: 'Delete recording',
+    description: 'Button that deletes the kept recording.',
+  },
+  discardCancel: {
+    id: 'studio-extension.courseFromRecording.upload.discardCancel',
+    defaultMessage: 'Keep it',
+    description: 'Button that keeps the recording after all.',
   },
   submitUploaded: {
     id: 'studio-extension.courseFromRecording.upload.submitUploaded',
     defaultMessage: 'Try starting again',
     description: 'Submit button after the recording uploaded but processing could not be started.',
   },
+  notStartedTitle: {
+    id: 'studio-extension.courseFromRecording.upload.notStartedTitle',
+    defaultMessage: 'Uploaded, but not started',
+    description: 'Title when the recording is uploaded and starting it failed.',
+  },
   uploadedNotStarted: {
     id: 'studio-extension.courseFromRecording.upload.uploadedNotStarted',
-    defaultMessage: 'Your recording is uploaded; only starting it failed. Try again without uploading it again.',
-    description: 'Shown when the upload finished but processing could not be started.',
+    defaultMessage: 'Nothing has to be uploaded again.',
+    description: 'Beside the button that tries to start the uploaded recording again.',
   },
   submitKept: {
     id: 'studio-extension.courseFromRecording.upload.submitKept',
@@ -238,8 +348,8 @@ const messages = defineMessages({
   },
   prayersHelp: {
     id: 'studio-extension.courseFromRecording.upload.prayersHelp',
-    defaultMessage: 'If prayers are chanted in the recording, upload their texts. The chanting is written down and matched to them, so the course shows each prayer as written. Tag the chanting as “Chanting or prayers” when you tag the voices.',
-    description: 'Explains what the prayer texts are for.',
+    defaultMessage: 'If prayers are chanted, add their texts. The chanting is matched to them, so the course shows each prayer as written.',
+    description: 'Under "Prayers recited": what the texts are for.',
   },
   prayersRules: {
     id: 'studio-extension.courseFromRecording.upload.prayersRules',
