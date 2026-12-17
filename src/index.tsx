@@ -17,6 +17,7 @@ import { StudioHeader } from '@edx/frontend-component-header';
 import { StudioFooterSlot } from '@edx/frontend-component-footer';
 import { CourseHeaderContext, courseKeyParts } from './course-header';
 import type { HeaderCourse } from './course-header';
+import Head from './head/Head';
 import messages from './i18n';
 import CourseFromRecordingPage from './course-from-recording/CourseFromRecordingPage';
 import NotFoundPage from './not-found-page/NotFoundPage';
@@ -36,6 +37,7 @@ const App = () => {
   const [course, setCourse] = useState<HeaderCourse | null>(null);
   return (
     <CourseHeaderContext.Provider value={setCourse}>
+      <Head />
       <StudioHeader
         title={course?.title ?? ''}
         {...(course ? courseKeyParts(course.id) : {})}
