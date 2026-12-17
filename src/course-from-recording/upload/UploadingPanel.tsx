@@ -1,33 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
-import { Button, Icon } from '@openedx/paragon';
-import { Info } from '@openedx/paragon/icons';
+import { Button } from '@openedx/paragon';
 
 import { formatSize } from '../data/files';
+import RecordingProgress from '../RecordingProgress';
+import useMinutesLeft from '../useMinutesLeft';
 import messages from './messages';
-
-/** How long to watch the upload before saying how long the rest takes: the first moments say little. */
-const MEASURE_SECONDS = 3;
-
-/** Whole minutes left at the speed since the upload got going (0: less than one), or null while too early to say. */
-const useMinutesLeft = (percent: number): number | null => {
-  const first = useRef<{ at: number; percent: number } | null>(null);
-  const [minutes, setMinutes] = useState<number | null>(null);
-  useEffect(() => {
-    if (percent <= 0) { return; }
-    if (!first.current) {
-      first.current = { at: Date.now(), percent };
-      return;
-    }
-    const seconds = (Date.now() - first.current.at) / 1000;
-    const gained = percent - first.current.percent;
-    if (gained > 0 && seconds >= MEASURE_SECONDS) {
-      const left = (seconds / gained) * (100 - percent);
-      setMinutes(left < 60 ? 0 : Math.round(left / 60));
-    }
-  }, [percent]);
-  return minutes;
-};
 
 interface UploadingPanelProps {
   filename: string;
@@ -53,46 +30,23 @@ const UploadingPanel = ({
 
   return (
     <section className="recording-processing recording-processing--arriving">
-      <div className="recording-processing__header">
-        <span className="recording-processing__activity" aria-hidden="true">
-          <span /><span /><span /><span />
-        </span>
-        <div className="recording-processing__heading">
-          <h2 className="recording-processing__title" role="status">{title}</h2>
-          <p className="recording-processing__recording">{filename}</p>
-        </div>
+      <div className="recording-processing__intro">
+        <div role="status"><h2 className="recording-processing__title">{title}</h2></div>
+        <p className="recording-processing__lead">{intl.formatMessage(messages.keepOpen)}</p>
       </div>
-      <div
-        className={`recording-processing__bar${starting ? ' recording-processing__bar--finishing' : ''}`}
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={starting ? undefined : percent}
-        aria-label={title}
-      >
-        {/* Full while starting: all of the recording is there. */}
-        <div
-          className="recording-processing__bar-fill"
-          style={{ transform: `translateX(${(starting ? 100 : percent) - 100}%)` }}
-        />
-      </div>
-      <p className="recording-upload__sent">
-        {!starting && (
-          <>
-            <span>{intl.formatMessage(messages.uploadedSoFar, { percent, size: formatSize(size) })}</span>
-            {minutes !== null && <span>{intl.formatMessage(messages.minutesLeft, { minutes })}</span>}
-          </>
+      <RecordingProgress
+        filename={filename}
+        state={starting ? 'finishing' : 'moving'}
+        percent={percent}
+        label={title}
+        soFar={starting ? '' : intl.formatMessage(messages.uploadedSoFar, { percent, size: formatSize(size) })}
+        left={starting || minutes === null ? '' : intl.formatMessage(messages.minutesLeft, { minutes })}
+        action={!starting && (
+          <Button variant="link" size="sm" className="recording-upload__replace" onClick={onCancel}>
+            {intl.formatMessage(messages.cancelUpload)}
+          </Button>
         )}
-      </p>
-      <div className="recording-upload__sending">
-        <p className="recording-processing__note">
-          <Icon src={Info} className="recording-processing__note-icon" />
-          {intl.formatMessage(messages.keepOpen)}
-        </p>
-        {!starting && (
-          <Button variant="tertiary" onClick={onCancel}>{intl.formatMessage(messages.cancelUpload)}</Button>
-        )}
-      </div>
+      />
     </section>
   );
 };

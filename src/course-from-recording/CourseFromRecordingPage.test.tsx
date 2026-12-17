@@ -1,3 +1,4 @@
+import { mergeConfig } from '@edx/frontend-platform';
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -472,4 +473,52 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
     expect(await screen.findByRole('heading', { name: text(progressMessages.suggestTitle) })).not.toBeNull();
   });
+});
+
+describe('the tab title', () => {
+  it.each([
+    [{ status: 'finding_speakers', progress: 42 }, '42% Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 0 }, 'Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 100 }, 'Find voices | Example Academy'],
+    [{ status: 'queued', progress: 0 }, 'Waiting | Example Academy'],
+    [{ status: 'needs_speaker_labels', progress: 100 }, 'Your turn: Tag voices | Example Academy'],
+    [{ status: 'failed', progress: 30 }, 'Stopped | Example Academy'],
+    [{ status: 'course_ready', progress: 100 }, 'Draft course ready | Example Academy'],
+  ])('says how the recording is doing: %o', async (changes, title) => {
+    mergeConfig({ SITE_NAME: 'Example Academy' });
+    const value = runningJob(changes as Partial<api.Job>);
+    mockedApi.getLatestJob.mockResolvedValue(latest({
+      ...value, details: { ...value.details, multipleSpeakers: true }, speakerGroups: [], courseSections: ['s1'], courseDraft: {},
+    }));
+
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    await waitFor(() => expect(document.title).toBe(title));
+  });
+
+  it('is left alone on the upload screen', async () => {
+    document.title = 'Course Authoring';
+    mockedApi.getLatestJob.mockResolvedValue(latest(null));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+    expect(document.title).toBe('Course Authoring');
+  });
+});
+
+it('keeps asking while the tab is in the background, less often', async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({ status: 'finding_speakers', progress: 20 })));
+  renderAt(`/course-from-recording/${COURSE_ID}`);
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+
+  await act(async () => { await jest.advanceTimersByTimeAsync(14000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(2);
+
+  hidden.mockRestore();
+  jest.useRealTimers();
 });

@@ -6,7 +6,7 @@ import messages from './messages';
 import { stepStates } from './steps';
 import type { StepKey } from './steps';
 
-const STEP_NAMES: Record<StepKey, typeof messages.stepUpload> = {
+export const STEP_NAMES: Record<StepKey, typeof messages.stepUpload> = {
   upload: messages.stepUpload,
   findSpeakers: messages.stepFindSpeakers,
   tagVoices: messages.stepTagVoices,

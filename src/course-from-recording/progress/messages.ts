@@ -8,8 +8,8 @@ const messages = defineMessages({
   },
   queuedIntro: {
     id: 'studio-extension.courseFromRecording.progress.queuedIntro',
-    defaultMessage: 'Recordings are processed one at a time. Yours starts as soon as the one before it has finished.',
-    description: 'Explains the queue.',
+    defaultMessage: 'Recordings are processed one at a time, and yours starts as soon as the one before it is done. You can close this page meanwhile.',
+    description: 'Under "Waiting for its turn": explains the queue.',
   },
   findSpeakersTitle: {
     id: 'studio-extension.courseFromRecording.progress.findSpeakersTitle',
@@ -36,25 +36,75 @@ const messages = defineMessages({
     defaultMessage: 'Building your draft course',
     description: 'Title while the subsection audio is cut and the course is added to Studio.',
   },
-  recordingWithLength: {
-    id: 'studio-extension.courseFromRecording.progress.recordingWithLength',
-    defaultMessage: '{filename} · {minutes} min',
-    description: 'The recording being processed and its length.',
+  recordingLength: {
+    id: 'studio-extension.courseFromRecording.progress.recordingLength',
+    defaultMessage: '{minutes} min',
+    description: 'The length of the recording being processed, under its name.',
+  },
+  notStarted: {
+    id: 'studio-extension.courseFromRecording.progress.notStarted',
+    defaultMessage: 'Not started yet',
+    description: 'Under the progress line, while the recording waits for its turn.',
   },
   starting: {
     id: 'studio-extension.courseFromRecording.progress.starting',
     defaultMessage: 'Starting…',
-    description: 'Shown next to the progress bar before the first progress arrives.',
+    description: 'Under the progress line, before the first progress arrives.',
+  },
+  finishing: {
+    id: 'studio-extension.courseFromRecording.progress.finishing',
+    defaultMessage: 'Almost done',
+    description: 'Under the progress line, when only the last part of the step is left.',
   },
   percent: {
     id: 'studio-extension.courseFromRecording.progress.percent',
     defaultMessage: '{percent}%',
-    description: 'How far the current stage is.',
+    description: 'How far the current step is.',
+  },
+  minutesLeft: {
+    id: 'studio-extension.courseFromRecording.progress.minutesLeft',
+    defaultMessage: '{minutes, plural, =0 {Less than a minute left in this step} one {About # minute left in this step} other {About # minutes left in this step}}',
+    description: 'How long the rest of the step should take at its speed so far.',
+  },
+  placeInRecording: {
+    id: 'studio-extension.courseFromRecording.progress.placeInRecording',
+    defaultMessage: 'about {done} of {total} min',
+    description: 'Beside the part that goes through the recording: how far into it it has come.',
+  },
+  thisStep: {
+    id: 'studio-extension.courseFromRecording.progress.thisStep',
+    defaultMessage: 'This step',
+    description: 'Heading beside the parts of the step being worked on.',
+  },
+  yourTurn: {
+    id: 'studio-extension.courseFromRecording.progress.yourTurn',
+    defaultMessage: 'Your turn next',
+    description: 'Heading beside what the author does once the service is done, and on which step.',
+  },
+  nextTagVoices: {
+    id: 'studio-extension.courseFromRecording.progress.nextTagVoices',
+    defaultMessage: 'You listen to each voice and say who it is. This page moves on by itself.',
+    description: 'After finding the voices: what the author does on the step Tag voices.',
+  },
+  nextTranscript: {
+    id: 'studio-extension.courseFromRecording.progress.nextTranscript',
+    defaultMessage: 'Once the teaching is written down, you read it and correct it. This page moves on by itself.',
+    description: 'After cleaning and transcribing: what the author does on the step Transcript.',
+  },
+  nextShape: {
+    id: 'studio-extension.courseFromRecording.progress.nextShape',
+    defaultMessage: 'You go through the suggested course and change what you like. This page moves on by itself.',
+    description: 'After a course is suggested: what the author does on the step Shape course.',
+  },
+  nextCourse: {
+    id: 'studio-extension.courseFromRecording.progress.nextCourse',
+    defaultMessage: 'The new sections are in your course in Studio, as a draft.',
+    description: 'After the course is built: where the author finds it.',
   },
   closeTab: {
     id: 'studio-extension.courseFromRecording.progress.closeTab',
-    defaultMessage: 'This keeps going after you close the tab. Long recordings can take a while; come back any time.',
-    description: 'Explains that processing continues without the page open.',
+    defaultMessage: 'You can close this page: the work goes on without it.',
+    description: 'Under the title: processing continues without the page open.',
   },
   stagePrepare: {
     id: 'studio-extension.courseFromRecording.progress.stagePrepare',

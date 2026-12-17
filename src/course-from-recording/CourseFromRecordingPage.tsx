@@ -24,12 +24,15 @@ import type { SaveHandoff } from './shape-course/ShapeCourseScreen';
 import {
   FREE_STATUSES, RUNNING_STATUSES, currentStep, stepsFor,
 } from './steps';
+import TabTitle from './TabTitle';
 import TagVoicesScreen from './tag-voices/TagVoicesScreen';
 import TranscriptScreen from './transcript/TranscriptScreen';
 import ToolSteps from './ToolSteps';
 import UploadScreen from './upload/UploadScreen';
 
 const POLL_MILLISECONDS = 5000;
+// With the tab in the background, only its title shows how it goes (TabTitle).
+const HIDDEN_POLL_MILLISECONDS = 15000;
 /** Under the steps: where a screen puts what goes beside it (ShapeCourseScreen's outline). */
 export const ASIDE_ID = 'course-from-recording-aside';
 // While SherabAI writes subsections again (combined or split): a little more often, as the author is waiting.
@@ -52,10 +55,14 @@ const CourseFromRecordingPage = () => {
     refetchInterval: (query) => {
       const polled = query.state.data?.job;
       if (!polled) { return false; }
-      if (RUNNING_STATUSES.includes(polled.status)) { return POLL_MILLISECONDS; }
+      if (RUNNING_STATUSES.includes(polled.status)) {
+        return document.hidden ? HIDDEN_POLL_MILLISECONDS : POLL_MILLISECONDS;
+      }
       return polled.status === 'course_draft_ready' && polled.lessonRewrite?.state === 'writing'
         ? COMBINE_POLL_MILLISECONDS : false;
     },
+    // Also while the author is on another tab, so this one's title can say when it is their turn.
+    refetchIntervalInBackground: true,
   });
   // The start over confirmation is open, with this recording choice selected first.
   const [confirmStartOver, setConfirmStartOver] = useState<RecordingChoice | null>(null);
@@ -189,6 +196,7 @@ const CourseFromRecordingPage = () => {
 
   return (
     <Container size="lg" className="course-from-recording">
+      {loaded && job && !showUpload && <TabTitle job={job} />}
       <header className="course-from-recording__header">
         <span className="course-from-recording__mark" aria-hidden="true">
           <Icon src={GraphicEq} />

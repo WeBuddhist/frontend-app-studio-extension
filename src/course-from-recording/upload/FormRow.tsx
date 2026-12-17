@@ -12,7 +12,10 @@ interface FormRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   children: ReactNode;
 }
 
-/** One subject of the form: what it is about on the left, what to fill in on the right (under it on a phone). */
+/**
+ * One subject of a screen: what it is about on the left, what there is to fill in or to know on the right (under it on
+ * a phone).
+ */
 const FormRow = ({
   id, title, help = undefined, optional = false, children, className = '', ...rest
 }: FormRowProps) => {
