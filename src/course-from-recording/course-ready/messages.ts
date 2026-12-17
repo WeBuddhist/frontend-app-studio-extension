@@ -8,28 +8,13 @@ const messages = defineMessages({
   },
   intro: {
     id: 'studio-extension.courseFromRecording.ready.intro',
-    defaultMessage: 'The subsections are in the course outline. Nothing is published yet, so learners can’t see them until you publish them there.',
-    description: 'Explains that the course is an unpublished draft.',
+    defaultMessage: 'It’s in the course outline. Learners can’t see it until you publish it there.',
+    description: 'Under the title: where the course is, and that it is an unpublished draft.',
   },
-  sections: {
-    id: 'studio-extension.courseFromRecording.ready.sections',
-    defaultMessage: 'Sections',
-    description: 'Label of the number of sections added.',
-  },
-  lessons: {
-    id: 'studio-extension.courseFromRecording.ready.lessons',
-    defaultMessage: 'Subsections',
-    description: 'Label of the number of subsections added.',
-  },
-  audio: {
-    id: 'studio-extension.courseFromRecording.ready.audio',
-    defaultMessage: 'Audio',
-    description: 'Label of how much subsection audio was added.',
-  },
-  audioMinutes: {
-    id: 'studio-extension.courseFromRecording.ready.audioMinutes',
-    defaultMessage: '{minutes} min',
-    description: 'How much subsection audio was added.',
+  counts: {
+    id: 'studio-extension.courseFromRecording.ready.counts',
+    defaultMessage: '{sections, plural, one {# section} other {# sections}}, {lessons, plural, one {# subsection} other {# subsections}}, {length} of audio',
+    description: 'Beside the heading of the list: how much was added. The length is “45 s” or “12 min”.',
   },
   outlineHeading: {
     id: 'studio-extension.courseFromRecording.ready.outlineHeading',
@@ -41,15 +26,15 @@ const messages = defineMessages({
     defaultMessage: 'Section {number}: {title}',
     description: 'A section added to the course.',
   },
-  lessonMeta: {
-    id: 'studio-extension.courseFromRecording.ready.lessonMeta',
-    defaultMessage: '{minutes} min of audio',
-    description: 'Under a subsection added to the course: how long its audio is.',
+  minutes: {
+    id: 'studio-extension.courseFromRecording.ready.minutes',
+    defaultMessage: '{minutes} min',
+    description: 'How much audio a subsection has, in whole minutes.',
   },
-  draft: {
-    id: 'studio-extension.courseFromRecording.ready.draft',
-    defaultMessage: 'Draft',
-    description: 'Badge: the subsection is not published.',
+  seconds: {
+    id: 'studio-extension.courseFromRecording.ready.seconds',
+    defaultMessage: '{seconds} s',
+    description: 'How much audio a subsection has, when it is less than a minute.',
   },
   someDeleted: {
     id: 'studio-extension.courseFromRecording.ready.someDeleted',

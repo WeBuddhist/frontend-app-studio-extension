@@ -51,22 +51,22 @@ export const keptSections = (draft: Partial<CourseDraft>): DraftSection[] => sho
 export const existingSections = (job: Pick<Job, 'courseContext'>): number => job.courseContext?.sections?.length ?? 0;
 
 /**
- * The sections this job added that are still in the course, each with its number in the outline today (the
- * author may have moved or deleted some in Studio since). Where Studio didn't say, numbered as they were written:
- * after the sections the course already had.
+ * The sections this job added that are still in the course, each with its id in Studio (``block``) and its number in
+ * the outline today (the author may have moved or deleted some in Studio since). Where Studio didn't say, numbered as
+ * they were written: after the sections the course already had.
  */
 export const writtenSections = (
-  job: Pick<Job, 'courseDraft' | 'courseContext' | 'sectionNumbers'>,
-): { section: DraftSection; number: number }[] => {
+  job: Pick<Job, 'courseDraft' | 'courseContext' | 'courseSections' | 'sectionNumbers'>,
+): { section: DraftSection; number: number; block?: string }[] => {
   const sections = keptSections(job.courseDraft);
   const numbers = job.sectionNumbers;
   if (!numbers || numbers.length !== sections.length) {
     const first = existingSections(job) + 1;
-    return sections.map((section, index) => ({ section, number: first + index }));
+    return sections.map((section, index) => ({ section, number: first + index, block: job.courseSections?.[index] }));
   }
   return sections.flatMap((section, index) => {
     const number = numbers[index];
-    return number ? [{ section, number }] : [];
+    return number ? [{ section, number, block: job.courseSections?.[index] }] : [];
   });
 };
 

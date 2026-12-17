@@ -228,6 +228,7 @@ const CourseFromRecordingPage = () => {
             <ToolSteps
               steps={stepsFor(showUpload || !job ? uploadMultipleSpeakers : job.details.multipleSpeakers)}
               current={showUpload ? 'upload' : currentStep(job)}
+              finished={!showUpload && job?.status === 'course_ready'}
             />
             <div id={ASIDE_ID} className="course-from-recording__aside-slot" />
           </div>

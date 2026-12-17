@@ -393,6 +393,7 @@ describe('the course', () => {
 
     expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
     expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepDone));
   });
 
   it('adds another recording from the finished course, with an empty form', async () => {
@@ -404,7 +405,9 @@ describe('the course', () => {
 
     expect(screen.getByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
     expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull(); // not filled in from the last recording
-    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepUpload));
+    const step = document.querySelector('[aria-current="step"]')?.textContent;
+    expect(step).toContain(text(messages.stepUpload));
+    expect(step).not.toContain(text(messages.stepDone)); // its steps start again
     expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
