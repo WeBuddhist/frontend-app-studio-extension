@@ -6,7 +6,8 @@ import messages from './messages';
 
 /**
  * The tab's title and favicon. public/index.html is filled in at build time, before the LMS's
- * configuration is known, so the site's own name and favicon have to be set here.
+ * configuration is known, so the site's own name and favicon have to be set here. It must not have a
+ * favicon link of its own: the browser may show that one instead.
  */
 const Head = () => {
   const intl = useIntl();
