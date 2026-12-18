@@ -6,6 +6,36 @@ const messages = defineMessages({
     defaultMessage: 'From a teaching recording',
     description: 'Heading of the course-from-recording tool: its name in Studio’s “Create with a tool” menu.',
   },
+  tabTitle: {
+    id: 'studio-extension.courseFromRecording.tabTitle',
+    defaultMessage: '{status} | {siteName}',
+    description: 'Browser tab title while a recording is on its way into the course.',
+  },
+  tabProgress: {
+    id: 'studio-extension.courseFromRecording.tabProgress',
+    defaultMessage: '{percent}% {step}',
+    description: 'In the tab title: how far the step being worked on is, e.g. "42% Find voices".',
+  },
+  tabWaiting: {
+    id: 'studio-extension.courseFromRecording.tabWaiting',
+    defaultMessage: 'Waiting',
+    description: 'In the tab title: the recording waits for its turn.',
+  },
+  tabYourTurn: {
+    id: 'studio-extension.courseFromRecording.tabYourTurn',
+    defaultMessage: 'Your turn: {step}',
+    description: 'In the tab title: the author goes on with a step, e.g. "Your turn: Tag voices".',
+  },
+  tabStopped: {
+    id: 'studio-extension.courseFromRecording.tabStopped',
+    defaultMessage: 'Stopped',
+    description: 'In the tab title: something went wrong with the recording.',
+  },
+  tabReady: {
+    id: 'studio-extension.courseFromRecording.tabReady',
+    defaultMessage: 'Draft course ready',
+    description: 'In the tab title: the recording is in the course.',
+  },
   moreActions: {
     id: 'studio-extension.courseFromRecording.moreActions',
     defaultMessage: 'More actions',

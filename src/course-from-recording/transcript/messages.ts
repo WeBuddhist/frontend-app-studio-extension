@@ -8,28 +8,38 @@ const messages = defineMessages({
   },
   intro: {
     id: 'studio-extension.courseFromRecording.transcript.intro',
-    defaultMessage: 'Read through what was written down. Press ▶ next to a line to hear it, and use Edit on any line that is wrong. Your changes are saved as you go.',
+    defaultMessage: 'Click a line to hear it. Use the pencil to correct it.',
     description: 'Explains the transcript screen.',
-  },
-  summary: {
-    id: 'studio-extension.courseFromRecording.transcript.summary',
-    defaultMessage: '{lines, plural, one {# line} other {# lines}} · {toCheck, plural, =0 {nothing marked to check} one {# to check} other {# to check}}',
-    description: 'How many lines the transcript has, and how many are marked to check.',
-  },
-  onlyToCheck: {
-    id: 'studio-extension.courseFromRecording.transcript.onlyToCheck',
-    defaultMessage: 'Only lines to check',
-    description: 'Switch that hides every line not marked to check.',
   },
   download: {
     id: 'studio-extension.courseFromRecording.transcript.download',
-    defaultMessage: 'Download (.txt)',
-    description: 'Downloads the transcript, with the author’s corrections, as a text file.',
+    defaultMessage: 'Download',
+    description: 'Button that downloads the transcript as a text file.',
   },
   player: {
     id: 'studio-extension.courseFromRecording.transcript.player',
-    defaultMessage: 'The cleaned recording',
-    description: 'Accessible name of the audio player.',
+    defaultMessage: 'Position in the recording',
+    description: 'Accessible name of the bar that moves through the cleaned recording.',
+  },
+  playRecording: {
+    id: 'studio-extension.courseFromRecording.transcript.playRecording',
+    defaultMessage: 'Play the recording',
+    description: 'Accessible name of the play button of the player over the transcript.',
+  },
+  pauseRecording: {
+    id: 'studio-extension.courseFromRecording.transcript.pauseRecording',
+    defaultMessage: 'Pause the recording',
+    description: 'Accessible name of the same button while it plays.',
+  },
+  time: {
+    id: 'studio-extension.courseFromRecording.transcript.time',
+    defaultMessage: '{time} / {total}',
+    description: 'Time played of the recording and its length, e.g. "12:04 / 49:46".',
+  },
+  timeSpoken: {
+    id: 'studio-extension.courseFromRecording.transcript.timeSpoken',
+    defaultMessage: '{time} of {total}',
+    description: 'The same, read out by screen readers.',
   },
   loading: {
     id: 'studio-extension.courseFromRecording.transcript.loading',
@@ -51,70 +61,55 @@ const messages = defineMessages({
     defaultMessage: 'Pause at {time}',
     description: 'Accessible name of a line’s play button while that line is being heard.',
   },
-  toCheck: {
-    id: 'studio-extension.courseFromRecording.transcript.toCheck',
-    defaultMessage: 'Listen and check:',
-    description: 'Starts the note under a line the computer was unsure about.',
-  },
   checkEmpty: {
     id: 'studio-extension.courseFromRecording.transcript.checkEmpty',
-    defaultMessage: 'nothing was written down here.',
-    description: 'Why a line is marked to check.',
+    defaultMessage: 'Nothing was written down here.',
+    description: 'Why a line may be wrong.',
   },
   checkMissing: {
     id: 'studio-extension.courseFromRecording.transcript.checkMissing',
-    defaultMessage: 'some words may be missing.',
-    description: 'Why a line is marked to check.',
+    defaultMessage: 'Some words may be missing.',
+    description: 'Why a line may be wrong.',
   },
   checkInvented: {
     id: 'studio-extension.courseFromRecording.transcript.checkInvented',
-    defaultMessage: 'there may be words that were not said.',
-    description: 'Why a line is marked to check.',
+    defaultMessage: 'There may be words that were not said.',
+    description: 'Why a line may be wrong.',
   },
   checkRepeats: {
     id: 'studio-extension.courseFromRecording.transcript.checkRepeats',
-    defaultMessage: 'a phrase repeats, which may be a mistake.',
-    description: 'Why a line is marked to check.',
+    defaultMessage: 'A phrase repeats, which may be a mistake.',
+    description: 'Why a line may be wrong.',
   },
   checkSplitWord: {
     id: 'studio-extension.courseFromRecording.transcript.checkSplitWord',
-    defaultMessage: 'a word at the start or end may be cut.',
-    description: 'Why a line is marked to check.',
+    defaultMessage: 'A word at the start or end may be cut.',
+    description: 'Why a line may be wrong.',
   },
   checkPrayerWeak: {
     id: 'studio-extension.courseFromRecording.transcript.checkPrayerWeak',
-    defaultMessage: 'the chanting only partly matches this prayer, so it won’t be shown in the course.',
-    description: 'Why a chanting line is marked to check: its match to a prayer text is weak.',
+    defaultMessage: 'The chanting only partly matches this prayer, so it won’t be shown in the course.',
+    description: 'Why a line of chanting may be wrong.',
   },
   checkPrayerNone: {
     id: 'studio-extension.courseFromRecording.transcript.checkPrayerNone',
-    defaultMessage: 'the chanting matches none of your prayer texts. Learners will hear it without its text.',
-    description: 'Why a chanting line is marked to check: it matched no prayer text.',
+    defaultMessage: 'It matches none of your prayer texts. Learners will hear it without its text.',
+    description: 'Why a line of chanting may be wrong.',
   },
   prayerMatched: {
     id: 'studio-extension.courseFromRecording.transcript.prayerMatched',
-    defaultMessage: '{speaker} · {name} · matched {score}%',
-    description: 'Label of a chanting line matched to one of the author’s prayer texts.',
+    defaultMessage: 'From your prayer text “{name}”',
+    description: 'Over a line of chanting: the prayer text it was matched to, shown as the author wrote it.',
   },
   prayerNotMatched: {
     id: 'studio-extension.courseFromRecording.transcript.prayerNotMatched',
-    defaultMessage: '{speaker} · no prayer matched',
-    description: 'Label of a chanting line that matched none of the author’s prayer texts.',
-  },
-  chantingSummary: {
-    id: 'studio-extension.courseFromRecording.transcript.chantingSummary',
-    defaultMessage: 'Chanting: {matched, plural, one {# line} other {# lines}} matched to {names}{toCheck, plural, =0 {} other { · # to check}}',
-    description: 'Above the transcript, when the author uploaded prayer texts: how the chanting matched them.',
-  },
-  chantingNoneMatched: {
-    id: 'studio-extension.courseFromRecording.transcript.chantingNoneMatched',
-    defaultMessage: 'Chanting: none of it matched your prayer texts well{toCheck, plural, =0 {} other { · # to check}}',
-    description: 'Above the transcript, when no chanting line matched a prayer text well.',
+    defaultMessage: 'Chanting',
+    description: 'Over a line of chanting that matched none of the prayer texts.',
   },
   showHeard: {
     id: 'studio-extension.courseFromRecording.transcript.showHeard',
-    defaultMessage: 'What was heard',
-    description: 'Button that shows what speech-to-text wrote down for a chanting line, under the prayer text.',
+    defaultMessage: 'Show what was heard',
+    description: 'Under a prayer that only partly matches: shows what speech-to-text heard.',
   },
   hideHeard: {
     id: 'studio-extension.courseFromRecording.transcript.hideHeard',
@@ -123,8 +118,8 @@ const messages = defineMessages({
   },
   notWrittenDown: {
     id: 'studio-extension.courseFromRecording.transcript.notWrittenDown',
-    defaultMessage: '{speaker} · {duration} · not written down',
-    description: 'A part of the recording that was not transcribed, e.g. the translator.',
+    defaultMessage: '{speaker}, {duration}',
+    description: 'A part of the recording that was not transcribed: who speaks, and how long.',
   },
   speakerTranslator: {
     id: 'studio-extension.courseFromRecording.transcript.speakerTranslator',
@@ -176,10 +171,25 @@ const messages = defineMessages({
     defaultMessage: 'Cancel',
     description: 'Closes a line without saving the change.',
   },
+  right: {
+    id: 'studio-extension.courseFromRecording.transcript.right',
+    defaultMessage: 'It’s right',
+    description: 'Button under a line that may be wrong: it is right as it is.',
+  },
+  rightLabel: {
+    id: 'studio-extension.courseFromRecording.transcript.rightLabel',
+    defaultMessage: 'The line at {time} is right',
+    description: 'Accessible name of that button.',
+  },
+  checked: {
+    id: 'studio-extension.courseFromRecording.transcript.checked',
+    defaultMessage: 'You said this is right',
+    description: 'Under a line the author said is right.',
+  },
   corrected: {
     id: 'studio-extension.courseFromRecording.transcript.corrected',
-    defaultMessage: 'Corrected by you',
-    description: 'Shown under a line the author corrected.',
+    defaultMessage: 'You corrected this',
+    description: 'Under a line the author corrected.',
   },
   undo: {
     id: 'studio-extension.courseFromRecording.transcript.undo',
@@ -198,8 +208,23 @@ const messages = defineMessages({
   },
   nextStep: {
     id: 'studio-extension.courseFromRecording.transcript.nextStep',
-    defaultMessage: 'When the text reads well, we suggest a course from it: sections, subsections, and each subsection’s content and questions. You can change all of it before anything is added to the course. The text can’t be corrected after this.',
-    description: 'Explains the next step, above the "Suggest a course" button.',
+    defaultMessage: 'SherabAI suggests a course from this text. It can’t be corrected after that.',
+    description: 'Beside the button "Suggest a course".',
+  },
+  mayBeWrong: {
+    id: 'studio-extension.courseFromRecording.transcript.mayBeWrong',
+    defaultMessage: '{count, plural, =0 {Nothing left to check.} one {# line may be wrong.} other {# lines may be wrong.}}',
+    description: 'At the bottom: how many lines the computer was unsure about are still to be checked.',
+  },
+  checkThem: {
+    id: 'studio-extension.courseFromRecording.transcript.checkThem',
+    defaultMessage: 'Check them',
+    description: 'Button after it: goes to the first of those lines and plays it.',
+  },
+  checkNext: {
+    id: 'studio-extension.courseFromRecording.transcript.checkNext',
+    defaultMessage: 'Next one',
+    description: 'The same button once the author is going through them.',
   },
   suggest: {
     id: 'studio-extension.courseFromRecording.transcript.suggest',
@@ -215,11 +240,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.transcript.suggestError',
     defaultMessage: 'The course could not be suggested just now. Try again in a few minutes.',
     description: 'Error when asking for a course to be suggested failed.',
-  },
-  noneToCheck: {
-    id: 'studio-extension.courseFromRecording.transcript.noneToCheck',
-    defaultMessage: 'No lines are marked to check.',
-    description: 'Shown when "Only lines to check" is on and there are none.',
   },
 });
 

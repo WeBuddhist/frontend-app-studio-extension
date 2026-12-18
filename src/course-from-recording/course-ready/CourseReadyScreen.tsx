@@ -3,7 +3,7 @@ import { useIntl } from '@edx/frontend-platform/i18n';
 import { Button, Icon } from '@openedx/paragon';
 import { Add, CheckCircle } from '@openedx/paragon/icons';
 
-import type { Job } from '../data/api';
+import type { DraftLesson, Job } from '../data/api';
 import {
   keptSections, lessonMinutes, totalMinutes, writtenSections,
 } from '../data/draft';
@@ -26,46 +26,57 @@ const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenPro
   const sections = writtenSections(job);
   const deleted = keptSections(job.courseDraft).length - sections.length;
   const lessons = sections.flatMap(({ section }) => section.lessons);
-  const minutes = totalMinutes(lessons);
 
-  const stats: [typeof messages.sections, string][] = [
-    [messages.sections, String(sections.length)],
-    [messages.lessons, String(lessons.length)],
-    [messages.audio, intl.formatMessage(messages.audioMinutes, { minutes })],
-  ];
+  /** How much audio these have: ``minutes``, or in seconds when it is less than one (a minute, or none, if rounded). */
+  const lengthOf = (some: DraftLesson[], minutes: number) => {
+    const seconds = Math.round(some.reduce((total, { start, end }) => total + end - start, 0));
+    return seconds < 60
+      ? intl.formatMessage(messages.seconds, { seconds })
+      : intl.formatMessage(messages.minutes, { minutes });
+  };
+
+  // Studio's outline opens at the section it is asked to show: the first one added, under all the course had before.
+  const outline = `${getConfig().STUDIO_BASE_URL}/course/${courseId}`;
+  const firstAdded = sections[0]?.block;
 
   return (
     <section className="recording-ready" aria-labelledby="recording-ready-title">
-      <div className="recording-ready__header">
-        <Icon src={CheckCircle} className="recording-ready__icon" />
-        <h2 id="recording-ready-title" className="recording-ready__title">{intl.formatMessage(messages.title)}</h2>
+      <header className="recording-ready__header">
+        <span className="recording-ready__badge" aria-hidden="true">
+          <Icon src={CheckCircle} className="recording-ready__icon" />
+        </span>
+        <div>
+          <h2 id="recording-ready-title" className="recording-ready__title">{intl.formatMessage(messages.title)}</h2>
+          <p className="recording-ready__intro">{intl.formatMessage(messages.intro)}</p>
+        </div>
+      </header>
+
+      <div className="recording-ready__added">
+        <h3 id="recording-ready-added" className="recording-ready__heading">
+          {intl.formatMessage(messages.outlineHeading)}
+        </h3>
+        <p className="recording-ready__note">
+          {intl.formatMessage(messages.counts, {
+            sections: sections.length,
+            lessons: lessons.length,
+            length: lengthOf(lessons, totalMinutes(lessons)),
+          })}
+        </p>
       </div>
-      <p className="recording-ready__intro">{intl.formatMessage(messages.intro)}</p>
-
-      <dl className="recording-ready__stats">
-        {stats.map(([label, value]) => (
-          <div key={label.id} className="recording-ready__stat">
-            <dt>{intl.formatMessage(label)}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <h3 className="recording-ready__heading">{intl.formatMessage(messages.outlineHeading)}</h3>
-      <ol className="recording-ready__outline">
+      <ol className="recording-ready__outline" aria-labelledby="recording-ready-added">
         {sections.map(({ section, number }) => (
           <li key={section.id} className="recording-ready__section">
-            <span className="recording-ready__section-title" lang="bo">
-              {intl.formatMessage(messages.sectionTitle, { number, title: section.title })}
-            </span>
+            <p className="recording-ready__section-title">
+              {intl.formatMessage(messages.sectionTitle, {
+                number,
+                title: <span lang="bo">{section.title}</span>,
+              })}
+            </p>
             <ul className="recording-ready__lessons">
               {section.lessons.map((lesson) => (
                 <li key={lesson.id} className="recording-ready__lesson">
                   <span className="recording-ready__lesson-title" lang="bo">{lesson.title}</span>
-                  <span className="recording-ready__lesson-meta">
-                    {intl.formatMessage(messages.lessonMeta, { minutes: lessonMinutes(lesson) })}
-                  </span>
-                  <span className="recording-ready__badge">{intl.formatMessage(messages.draft)}</span>
+                  <span className="recording-ready__length">{lengthOf([lesson], lessonMinutes(lesson))}</span>
                 </li>
               ))}
             </ul>
@@ -73,17 +84,21 @@ const CourseReadyScreen = ({ job, courseId, onAddAnother }: CourseReadyScreenPro
         ))}
       </ol>
       {deleted > 0 && (
-        <p className="recording-ready__note">{intl.formatMessage(messages.someDeleted, { count: deleted })}</p>
+        <p className="recording-ready__note recording-ready__deleted">
+          {intl.formatMessage(messages.someDeleted, { count: deleted })}
+        </p>
       )}
 
-      <p className="recording-ready__note">{intl.formatMessage(messages.editThere)}</p>
-      <div className="recording-ready__actions">
-        <Button variant="primary" href={`${getConfig().STUDIO_BASE_URL}/course/${courseId}`}>
-          {intl.formatMessage(messages.openOutline)}
-        </Button>
-        <Button variant="outline-primary" iconBefore={Add} onClick={onAddAnother}>
-          {intl.formatMessage(messages.addAnother)}
-        </Button>
+      <div className="recording-ready__footer">
+        <p className="recording-ready__note">{intl.formatMessage(messages.editThere)}</p>
+        <div className="recording-ready__actions">
+          <Button variant="outline-primary" iconBefore={Add} onClick={onAddAnother}>
+            {intl.formatMessage(messages.addAnother)}
+          </Button>
+          <Button variant="primary" href={firstAdded ? `${outline}?show=${encodeURIComponent(firstAdded)}` : outline}>
+            {intl.formatMessage(messages.openOutline)}
+          </Button>
+        </div>
       </div>
     </section>
   );

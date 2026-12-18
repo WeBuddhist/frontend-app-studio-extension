@@ -1,15 +1,20 @@
-import { useRef } from 'react';
-import type { ChangeEvent } from 'react';
+import { useRef, useState } from 'react';
+import type { ChangeEvent, DragEvent } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import {
   Button, Icon, IconButton,
 } from '@openedx/paragon';
-import { Close, Description, Upload } from '@openedx/paragon/icons';
+import {
+  Close, Description, Error as ErrorIcon, Upload,
+} from '@openedx/paragon/icons';
 
 import { PRAYER_LIMITS } from '../data/api';
 import type { PrayerTextSummary } from '../data/api';
 import { extensionOf, formatSmallSize } from '../data/files';
+import FormRow from './FormRow';
 import messages from './messages';
+
+export const PRAYER_ERROR_ID = 'recording-prayers-error';
 
 interface PrayerTextsProps {
   /** Files chosen this time. */
@@ -21,7 +26,8 @@ interface PrayerTextsProps {
   /** A problem with the files, from here or from Studio. */
   error: string;
   onError: (message: string) => void;
-  disabled: boolean;
+  /** It comes onto the page now, because of the author's answer. */
+  arriving: boolean;
 }
 
 /**
@@ -29,10 +35,11 @@ interface PrayerTextsProps {
  * Optional; Studio reads and checks them when the job is created, with the same limits as here.
  */
 const PrayerTexts = ({
-  files, kept, onFilesChange, onKeptChange, error, onError, disabled,
+  files, kept, onFilesChange, onKeptChange, error, onError, arriving,
 }: PrayerTextsProps) => {
   const intl = useIntl();
   const input = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const maxBytes = PRAYER_LIMITS.megabytes * 1024 * 1024;
 
   const add = (chosen: File[]) => {
@@ -59,14 +66,28 @@ const PrayerTexts = ({
   };
 
   const full = kept.length + files.length >= PRAYER_LIMITS.files;
+  const dropTarget = {
+    onDragOver: (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(true); },
+    // Also fires on the way to something inside the section, which isn't leaving.
+    onDragLeave: (event: DragEvent<HTMLElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setDragging(false); }
+    },
+    onDrop: (event: DragEvent<HTMLElement>) => {
+      event.preventDefault();
+      setDragging(false);
+      add(Array.from(event.dataTransfer.files));
+    },
+  };
 
   return (
-    <section className="recording-upload__section recording-upload__prayers" aria-labelledby="recording-prayers-heading">
-      <h2 className="recording-upload__heading" id="recording-prayers-heading">
-        {intl.formatMessage(messages.prayersHeading)}{' '}
-        <span className="recording-upload__optional">{intl.formatMessage(messages.optional)}</span>
-      </h2>
-      <p className="recording-upload__help">{intl.formatMessage(messages.prayersHelp)}</p>
+    <FormRow
+      id="recording-prayers-heading"
+      className={`recording-upload__prayers${arriving ? ' recording-upload__added' : ''}`}
+      title={intl.formatMessage(messages.prayersHeading)}
+      help={intl.formatMessage(messages.prayersHelp)}
+      optional
+      {...dropTarget}
+    >
       <input
         ref={input}
         type="file"
@@ -74,7 +95,6 @@ const PrayerTexts = ({
         accept={PRAYER_LIMITS.extensions.join(',')}
         className="sr-only"
         data-testid="prayer-file-input"
-        disabled={disabled}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           add(Array.from(event.target.files ?? []));
           // eslint-disable-next-line no-param-reassign
@@ -88,15 +108,13 @@ const PrayerTexts = ({
               <Icon src={Description} className="recording-upload__prayer-icon" />
               <span className="recording-upload__prayer-name">{prayer.name}</span>
               <span className="recording-upload__prayer-meta">{intl.formatMessage(messages.prayerFromLastTime)}</span>
-              {!disabled && (
-                <IconButton
-                  src={Close}
-                  iconAs={Icon}
-                  size="sm"
-                  alt={intl.formatMessage(messages.removePrayer, { name: prayer.name })}
-                  onClick={() => { onKeptChange(kept.filter((other) => other.id !== prayer.id)); onError(''); }}
-                />
-              )}
+              <IconButton
+                src={Close}
+                iconAs={Icon}
+                size="sm"
+                alt={intl.formatMessage(messages.removePrayer, { name: prayer.name })}
+                onClick={() => { onKeptChange(kept.filter((other) => other.id !== prayer.id)); onError(''); }}
+              />
             </li>
           ))}
           {files.map((prayerFile, index) => (
@@ -105,35 +123,40 @@ const PrayerTexts = ({
               <Icon src={Description} className="recording-upload__prayer-icon" />
               <span className="recording-upload__prayer-name">{prayerFile.name}</span>
               <span className="recording-upload__prayer-meta">{formatSmallSize(prayerFile.size)}</span>
-              {!disabled && (
-                <IconButton
-                  src={Close}
-                  iconAs={Icon}
-                  size="sm"
-                  alt={intl.formatMessage(messages.removePrayer, { name: prayerFile.name })}
-                  onClick={() => { onFilesChange(files.filter((_, other) => other !== index)); onError(''); }}
-                />
-              )}
+              <IconButton
+                src={Close}
+                iconAs={Icon}
+                size="sm"
+                alt={intl.formatMessage(messages.removePrayer, { name: prayerFile.name })}
+                onClick={() => { onFilesChange(files.filter((_, other) => other !== index)); onError(''); }}
+              />
             </li>
           ))}
         </ul>
       )}
-      {!disabled && !full && (
-        <Button
-          variant="outline-primary"
-          size="sm"
-          iconBefore={Upload}
-          className="recording-upload__prayers-add"
-          onClick={() => input.current?.click()}
-        >
-          {intl.formatMessage(messages.prayersAdd)}
-        </Button>
+      <div className={`recording-upload__prayers-drop${dragging ? ' recording-upload__prayers-drop--active' : ''}`}>
+        {!full && (
+          <Button
+            variant="outline-primary"
+            size="sm"
+            iconBefore={Upload}
+            className="recording-upload__prayers-add"
+            onClick={() => input.current?.click()}
+          >
+            {intl.formatMessage(messages.prayersAdd)}
+          </Button>
+        )}
+        <span className="recording-upload__drop-rules">
+          {intl.formatMessage(messages.prayersRules, { count: PRAYER_LIMITS.files, size: PRAYER_LIMITS.megabytes })}
+        </span>
+      </div>
+      {error && (
+        <p id={PRAYER_ERROR_ID} tabIndex={-1} className="recording-upload__error" role="alert">
+          <Icon src={ErrorIcon} className="recording-upload__error-icon" />
+          {error}
+        </p>
       )}
-      <p className="recording-upload__drop-rules recording-upload__prayers-rules">
-        {intl.formatMessage(messages.prayersRules, { count: PRAYER_LIMITS.files, size: PRAYER_LIMITS.megabytes })}
-      </p>
-      {error && <p className="recording-upload__error" role="alert">{error}</p>}
-    </section>
+    </FormRow>
   );
 };
 

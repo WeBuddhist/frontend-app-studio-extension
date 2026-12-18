@@ -8,7 +8,7 @@ const messages = defineMessages({
   },
   intro: {
     id: 'studio-extension.courseFromRecording.tagVoices.intro',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}} in this recording. Play each one and choose who it is. Only the teacher is written down.',
+    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. Only the teacher is written down.',
     description: 'Explains the tag voices screen.',
   },
   voiceName: {
@@ -36,39 +36,44 @@ const messages = defineMessages({
     defaultMessage: 'Pause {voice}',
     description: 'Accessible name of the play button while its sample plays.',
   },
-  sampleOf: {
-    id: 'studio-extension.courseFromRecording.tagVoices.sampleOf',
-    defaultMessage: 'Sample {number} of {count}',
-    description: 'Which of a voice’s samples the play button plays.',
+  samplesOf: {
+    id: 'studio-extension.courseFromRecording.tagVoices.samplesOf',
+    defaultMessage: 'Samples of {voice}',
+    description: 'Accessible name of the numbered buttons that play a voice’s samples.',
   },
-  hearAnother: {
-    id: 'studio-extension.courseFromRecording.tagVoices.hearAnother',
-    defaultMessage: 'Hear another',
-    description: 'Link that plays the next sample of a voice.',
+  samples: {
+    id: 'studio-extension.courseFromRecording.tagVoices.samples',
+    defaultMessage: 'Sample',
+    description: 'Before the numbered buttons that play a voice’s samples: "Sample 1 2 3".',
   },
-  chooseWho: {
-    id: 'studio-extension.courseFromRecording.tagVoices.chooseWho',
-    defaultMessage: 'Who is this?',
-    description: 'Empty first option of the choice of who a voice is.',
+  playSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.playSample',
+    defaultMessage: 'Play sample {number} of {voice}',
+    description: 'Accessible name of the button that plays one of a voice’s samples.',
   },
   whoIsThisVoice: {
     id: 'studio-extension.courseFromRecording.tagVoices.whoIsThisVoice',
     defaultMessage: 'Who is {voice}?',
     description: 'Accessible name of the tag choices of one voice.',
   },
-  timelineLabel: {
-    id: 'studio-extension.courseFromRecording.tagVoices.timelineLabel',
-    defaultMessage: 'Where each voice speaks in the recording',
-    description: 'Accessible name of the coloured timeline of the recording.',
+  laneLabel: {
+    id: 'studio-extension.courseFromRecording.tagVoices.laneLabel',
+    defaultMessage: '{voice} speaks {times, plural, one {once} other {# times}}, from {first} to {last}',
+    description: 'Read out by screen readers for the drawing of where a voice speaks in the recording.',
   },
-  silence: {
-    id: 'studio-extension.courseFromRecording.tagVoices.silence',
-    defaultMessage: 'Silence',
-    description: 'A silent stretch on the timeline.',
+  timeWritten: {
+    id: 'studio-extension.courseFromRecording.tagVoices.timeWritten',
+    defaultMessage: '{time}, written down',
+    description: 'Under a voice’s name once it is tagged: how long it speaks, and that it is transcribed.',
+  },
+  timeNotWritten: {
+    id: 'studio-extension.courseFromRecording.tagVoices.timeNotWritten',
+    defaultMessage: '{time}, left out',
+    description: 'Under a voice’s name once it is tagged: how long it speaks, and that it is not transcribed.',
   },
   introWithPrayers: {
     id: 'studio-extension.courseFromRecording.tagVoices.introWithPrayers',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}} in this recording. Play each one and choose who it is. The teacher is written down, and the chanting too, to match it to your prayer texts.',
+    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. The teacher is written down, and the chanting too, to match it to your prayer texts.',
     description: 'Introduction of the tag voices screen when the author uploaded prayer texts.',
   },
   prayersNote: {
@@ -96,20 +101,10 @@ const messages = defineMessages({
     defaultMessage: 'Tag the teacher’s voice to continue.',
     description: 'Shown next to the continue button until a voice is tagged as the teacher.',
   },
-  writtenDown: {
-    id: 'studio-extension.courseFromRecording.tagVoices.writtenDown',
-    defaultMessage: 'Written down',
-    description: 'Under the Teacher choice: this voice is transcribed.',
-  },
-  notWrittenDown: {
-    id: 'studio-extension.courseFromRecording.tagVoices.notWrittenDown',
-    defaultMessage: 'Not written down',
-    description: 'Under the other choices: this voice is not transcribed.',
-  },
-  matchedToPrayers: {
-    id: 'studio-extension.courseFromRecording.tagVoices.matchedToPrayers',
-    defaultMessage: 'Written down and matched to your prayer texts',
-    description: 'Under the chanting choice, when the author uploaded prayer texts: the chanting is transcribed and matched.',
+  stillToTag: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stillToTag',
+    defaultMessage: '{count, plural, one {# voice} other {# voices}} still to tag.',
+    description: 'After the summary next to the continue button: how many voices have no answer yet.',
   },
   labelTeacher: {
     id: 'studio-extension.courseFromRecording.tagVoices.labelTeacher',
@@ -133,8 +128,8 @@ const messages = defineMessages({
   },
   splitTip: {
     id: 'studio-extension.courseFromRecording.tagVoices.splitTip',
-    defaultMessage: 'Tip: one person’s voice is sometimes split in two. If two voices are both the teacher, tag both as Teacher.',
-    description: 'Tip shown on the tag voices screen.',
+    defaultMessage: 'One person is sometimes found as two voices. Then give both the same answer.',
+    description: 'Tip under the voices.',
   },
   submit: {
     id: 'studio-extension.courseFromRecording.tagVoices.submit',

@@ -273,12 +273,13 @@ export async function createJob({
 
 /**
  * PUT the file to S3 with a plain request: S3 needs no Open edX login (the link is signed), and an
- * XMLHttpRequest, unlike fetch, reports upload progress. ``onProgress`` gets 0-100.
+ * XMLHttpRequest, unlike fetch, reports upload progress. ``onProgress`` gets 0-100; ``signal`` stops it.
  */
 export function uploadFile(
   target: UploadTarget,
   file: File,
   onProgress: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -298,6 +299,7 @@ export function uploadFile(
     // E.g. the computer slept, or a proxy cut the connection: without these the upload would wait forever.
     request.onabort = () => reject(new Error('Upload stopped'));
     request.ontimeout = () => reject(new Error('Upload timed out'));
+    signal?.addEventListener('abort', () => request.abort(), { once: true });
     request.send(file);
   });
 }

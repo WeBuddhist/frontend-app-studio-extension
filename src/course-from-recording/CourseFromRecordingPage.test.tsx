@@ -1,3 +1,4 @@
+import { mergeConfig } from '@edx/frontend-platform';
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -66,7 +67,7 @@ it('opens the upload screen for a course with no recording yet', async () => {
   renderAt(`/course-from-recording/${COURSE_ID}`);
 
   expect(screen.getByRole('heading', { name: messages.title.defaultMessage })).not.toBeNull();
-  expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+  expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
   // The course is named in Studio's header, not on the page.
   expect(setHeaderCourse).toHaveBeenLastCalledWith({ id: COURSE_ID, title: COURSE_NAME });
   expect(screen.queryByText(COURSE_NAME)).toBeNull();
@@ -102,7 +103,7 @@ it('shows the progress of a recording being processed', async () => {
   expect(await screen.findByRole('heading', { name: progressMessages.transcribeTitle.defaultMessage })).not.toBeNull();
   expect(screen.getByText('40%')).not.toBeNull();
   expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(messages.stepTranscribe.defaultMessage);
-  expect(screen.queryByRole('button', { name: uploadMessages.submit.defaultMessage })).toBeNull();
+  expect(screen.queryByRole('heading', { name: uploadMessages.title.defaultMessage })).toBeNull();
 });
 
 describe('checking for progress', () => {
@@ -189,7 +190,7 @@ describe('a failed recording', () => {
     await user.click(screen.getByRole('button', { name: text(startOverMessages.confirm) }));
 
     expect(mockedApi.startOver).toHaveBeenCalledWith('job-1', false);
-    expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
     expect(mockedApi.retryJob).not.toHaveBeenCalled();
   });
 });
@@ -200,9 +201,13 @@ it('the step bar follows the answer to how many people speak', async () => {
   renderAt(`/course-from-recording/${COURSE_ID}`);
   const stepNames = () => [...document.querySelectorAll('.recording-steps__name')].map((name) => name.textContent);
 
-  expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+  expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
   expect(stepNames()).not.toContain(messages.stepFindSpeakers.defaultMessage);
 
+  // The question comes once there is a recording. (jsdom has no object URLs, which its player needs.)
+  URL.createObjectURL = jest.fn(() => 'blob:recording');
+  URL.revokeObjectURL = jest.fn();
+  await user.upload(screen.getByTestId('recording-file-input'), new File(['audio'], 'Day 1.mp3', { type: 'audio/mpeg' }));
   await user.click(screen.getByLabelText(uploadMessages.multipleSpeakers.defaultMessage as string));
   expect(stepNames()).toContain(messages.stepFindSpeakers.defaultMessage);
 });
@@ -235,7 +240,7 @@ describe('starting over', () => {
   it('is not offered before there is a recording', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(null));
     renderAt(`/course-from-recording/${COURSE_ID}`);
-    expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
     expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
@@ -283,7 +288,7 @@ describe('starting over', () => {
     expect(screen.getByText('Day 1.mp3')).not.toBeNull();
     expect((screen.getByLabelText(text(uploadMessages.teacherLabel)) as HTMLInputElement).value).toBe('Geshe Tenzin');
     expect((screen.getByLabelText(/^Year/) as HTMLInputElement).value).toBe('2024');
-    expect((screen.getByLabelText(text(uploadMessages.teacherLanguageLabel)) as HTMLSelectElement).value).toBe('bo');
+    expect((screen.getByLabelText(text(uploadMessages.languageTibetan)) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText(text(uploadMessages.oneSpeaker)) as HTMLInputElement).checked).toBe(true);
 
     await user.click(screen.getByRole('button', { name: text(uploadMessages.submitKept) }));
@@ -302,6 +307,9 @@ describe('starting over', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     await user.click(await screen.findByRole('button', { name: text(uploadMessages.useDifferentRecording) }));
+    // It is deleted for good, so the author is asked first.
+    expect(mockedApi.startOver).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: text(uploadMessages.discardConfirm) }));
 
     expect(mockedApi.startOver).toHaveBeenCalledWith('job-1', false);
     expect(await screen.findByText(text(uploadMessages.startedOver))).not.toBeNull();
@@ -385,6 +393,7 @@ describe('the course', () => {
 
     expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
     expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepDone));
   });
 
   it('adds another recording from the finished course, with an empty form', async () => {
@@ -394,9 +403,11 @@ describe('the course', () => {
 
     await user.click(await screen.findByRole('button', { name: text(readyMessages.addAnother) }));
 
-    expect(screen.getByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+    expect(screen.getByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
     expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull(); // not filled in from the last recording
-    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepUpload));
+    const step = document.querySelector('[aria-current="step"]')?.textContent;
+    expect(step).toContain(text(messages.stepUpload));
+    expect(step).not.toContain(text(messages.stepDone)); // its steps start again
     expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
@@ -404,7 +415,7 @@ describe('the course', () => {
     mockedApi.getLatestJob.mockResolvedValue(latest({ ...finished(), sectionNumbers: [null] }));
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
-    expect(await screen.findByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
     expect(screen.queryByRole('heading', { name: text(readyMessages.title) })).toBeNull();
     expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull();
   });
@@ -418,7 +429,7 @@ describe('the course', () => {
   it('opens the upload form from Studio’s “Add a teaching recording” link', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
     renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
-    expect(await screen.findByRole('button', { name: text(uploadMessages.submit) })).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
   });
 
   describe('when the link is opened while a recording is still on its way in', () => {
@@ -435,7 +446,7 @@ describe('the course', () => {
       await act(async () => { jest.advanceTimersByTime(5000); });
 
       expect(await screen.findByText(/Monlam is down\./)).not.toBeNull();
-      expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
+      expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
     });
 
     it('keeps showing that recording once it is in the course', async () => {
@@ -448,7 +459,7 @@ describe('the course', () => {
       await act(async () => { jest.advanceTimersByTime(5000); });
 
       expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
-      expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
+      expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
     });
   });
 
@@ -457,7 +468,7 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
 
     expect(await screen.findByRole('heading', { name: text(progressMessages.transcribeTitle) })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: text(uploadMessages.submit) })).toBeNull();
+    expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
   });
 
   it('keeps checking while the course is suggested or built', async () => {
@@ -465,4 +476,52 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
     expect(await screen.findByRole('heading', { name: text(progressMessages.suggestTitle) })).not.toBeNull();
   });
+});
+
+describe('the tab title', () => {
+  it.each([
+    [{ status: 'finding_speakers', progress: 42 }, '42% Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 0 }, 'Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 100 }, 'Find voices | Example Academy'],
+    [{ status: 'queued', progress: 0 }, 'Waiting | Example Academy'],
+    [{ status: 'needs_speaker_labels', progress: 100 }, 'Your turn: Tag voices | Example Academy'],
+    [{ status: 'failed', progress: 30 }, 'Stopped | Example Academy'],
+    [{ status: 'course_ready', progress: 100 }, 'Draft course ready | Example Academy'],
+  ])('says how the recording is doing: %o', async (changes, title) => {
+    mergeConfig({ SITE_NAME: 'Example Academy' });
+    const value = runningJob(changes as Partial<api.Job>);
+    mockedApi.getLatestJob.mockResolvedValue(latest({
+      ...value, details: { ...value.details, multipleSpeakers: true }, speakerGroups: [], courseSections: ['s1'], courseDraft: {},
+    }));
+
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    await waitFor(() => expect(document.title).toBe(title));
+  });
+
+  it('is left alone on the upload screen', async () => {
+    document.title = 'Course Authoring';
+    mockedApi.getLatestJob.mockResolvedValue(latest(null));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+    expect(document.title).toBe('Course Authoring');
+  });
+});
+
+it('keeps asking while the tab is in the background, less often', async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({ status: 'finding_speakers', progress: 20 })));
+  renderAt(`/course-from-recording/${COURSE_ID}`);
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+
+  await act(async () => { await jest.advanceTimersByTimeAsync(14000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(2);
+
+  hidden.mockRestore();
+  jest.useRealTimers();
 });
