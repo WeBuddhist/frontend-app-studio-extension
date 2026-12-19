@@ -6,6 +6,7 @@ import { Pause, PlayArrow } from '@openedx/paragon/icons';
 import ChoiceCards from '../ChoiceCards';
 import type { Choice } from '../ChoiceCards';
 import type { SpeakerLabel } from '../data/api';
+import HoldButton from './HoldButton';
 import messages from './messages';
 
 /** The radio buttons of one sample's answers have this name. */
@@ -20,8 +21,13 @@ interface SampleAnswersProps {
   choices: Choice<SpeakerLabel>[];
   /** The sample being heard, if one is. */
   playing: number | null;
+  /** The sample being heard plays twice as fast, its button held down. */
+  fast: boolean;
   /** Plays a sample, or pauses it while it is heard. */
   onPlay: (index: number) => void;
+  /** A sample's button held down, and let go. */
+  onHold: (index: number) => void;
+  onRelease: () => void;
   onChange: (index: number, label: SpeakerLabel) => void;
   disabled: boolean;
   /** Marks the samples that still have no answer. */
@@ -35,7 +41,8 @@ interface SampleAnswersProps {
  * beside it, each with its name on it, as for a whole voice.
  */
 const SampleAnswers = ({
-  name, voice, count, tags, choices, playing, onPlay, onChange, disabled, showMissing, children = null,
+  name, voice, count, tags, choices, playing, fast, onPlay, onHold, onRelease, onChange, disabled, showMissing,
+  children = null,
 }: SampleAnswersProps) => {
   const intl = useIntl();
   return (
@@ -47,17 +54,21 @@ const SampleAnswers = ({
           const heard = playing === index;
           return (
             <li key={id} className="recording-voices__each-sample">
-              <button
-                type="button"
+              <HoldButton
                 className={`recording-voices__each-play${heard ? ' recording-voices__each-play--active' : ''}`}
                 aria-label={intl.formatMessage(heard ? messages.pauseSample : messages.playSample, {
                   number: index + 1, voice,
                 })}
-                onClick={() => onPlay(index)}
+                title={intl.formatMessage(messages.holdForSpeed)}
+                onTap={() => onPlay(index)}
+                onHoldStart={() => onHold(index)}
+                onHoldEnd={onRelease}
               >
-                <Icon src={heard ? Pause : PlayArrow} />
+                {heard && fast
+                  ? <span className="recording-voices__fast">{intl.formatMessage(messages.doubleSpeed)}</span>
+                  : <Icon src={heard ? Pause : PlayArrow} />}
                 {intl.formatMessage(messages.sampleNumber, { number: index + 1 })}
-              </button>
+              </HoldButton>
               <span id={`${id}-question`} className="sr-only">
                 {intl.formatMessage(messages.whoIsSample, { number: index + 1, voice })}
               </span>

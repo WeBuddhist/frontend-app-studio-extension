@@ -1,11 +1,12 @@
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
-  fireEvent, render, screen, waitFor, within,
+  act, fireEvent, render, screen, waitFor, within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import * as api from '../data/api';
+import { HOLD_MS } from './HoldButton';
 import TagVoicesScreen from './TagVoicesScreen';
 import messages from './messages';
 
@@ -162,6 +163,17 @@ it('plays a voice, and another of its samples on request', async () => {
   expect(screen.queryByRole('button', { name: 'Pause Voice 1' })).toBeNull();
 });
 
+it('shows a sample as stopped when something outside the page pauses it', async () => {
+  const user = userEvent.setup();
+  renderScreen();
+
+  await user.click(screen.getByRole('button', { name: 'Play a sample of Voice 1' }));
+  expect(screen.getByRole('button', { name: 'Pause Voice 1' })).not.toBeNull();
+
+  fireEvent.pause(document.querySelector('audio') as HTMLAudioElement);
+  expect(screen.getByRole('button', { name: 'Play a sample of Voice 1' })).not.toBeNull();
+});
+
 it('goes on with a paused sample, and shows how far it is', async () => {
   const user = userEvent.setup();
   renderScreen();
@@ -260,7 +272,7 @@ it('saves the tags and continues', async () => {
 
 describe('a voice whose samples don’t sound alike', () => {
   const voiceItem = (voice: string) => screen.getByRole('heading', { name: voice }).closest('li') as HTMLElement;
-  const sample = (number: number) => screen.getByRole('radiogroup', { name: `Who is sample ${number} of Voice 1?` });
+  const sample = (number: number) => screen.getByRole('group', { name: `Who is sample ${number} of Voice 1?` });
   const tagEach = (user: ReturnType<typeof userEvent.setup>) => user.click(
     within(voiceItem('Voice 1')).getByRole('button', { name: text(messages.tagEachSample) }),
   );
@@ -304,6 +316,23 @@ describe('a voice whose samples don’t sound alike', () => {
     await user.click(within(sample(1)).getByRole('radio', { name: 'Teacher' }));
     await user.click(within(voiceItem('Voice 1')).getByRole('button', { name: text(messages.oneAnswer) }));
     expect((choice('Voice 1', 'Teacher') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('plays each sample from its own line, and pauses it there', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    const src = () => document.querySelector('audio')?.getAttribute('src');
+
+    await tagEach(user);
+    // Each sample's line names it, so the answers beside it are plainly for that sample.
+    expect(within(voiceItem('Voice 1')).getByRole('button', { name: 'Play sample 2 of Voice 1' }).textContent)
+      .toBe('Sample 2');
+    await user.click(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' }));
+    expect(src()).toBe('https://s3.example/1-b.mp3');
+
+    await user.click(screen.getByRole('button', { name: 'Pause sample 2 of Voice 1' }));
+    expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' })).not.toBeNull();
   });
 });
 
@@ -385,5 +414,83 @@ describe('with prayer texts', () => {
     expect(screen.queryByText(/Will be matched to/)).toBeNull();
     expect(screen.queryByText(text(messages.noChantingWarning))).toBeNull();
     expect(screen.getByText(/^About 95 min of teaching will be written down/)).not.toBeNull();
+  });
+});
+
+describe('holding a play button down', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const audio = () => document.querySelector('audio') as HTMLAudioElement;
+  const pressFor = async (button: HTMLElement, ms: number) => {
+    fireEvent.pointerDown(button);
+    await act(async () => { jest.advanceTimersByTime(ms); });
+  };
+  // Letting go, and the click the browser sends after it.
+  const letGo = async (button: HTMLElement) => {
+    fireEvent.pointerUp(button);
+    fireEvent.click(button);
+    await act(async () => {});
+  };
+
+  it('plays twice as fast while held, and on at normal speed once let go', async () => {
+    renderScreen();
+    const button = screen.getByRole('button', { name: 'Play a sample of Voice 1' });
+    expect(button.getAttribute('title')).toBe(text(messages.holdForSpeed));
+
+    await pressFor(button, HOLD_MS);
+    expect(audio().getAttribute('src')).toBe('https://s3.example/1-a.mp3');
+    expect(audio().playbackRate).toBe(2);
+    expect(button.textContent).toBe('2×');
+
+    await letGo(button);
+    expect(audio().playbackRate).toBe(1);
+    expect(window.HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Pause Voice 1' })).not.toBeNull();
+  });
+
+  it('plays and pauses at normal speed on a short press, as before', async () => {
+    renderScreen();
+    const button = screen.getByRole('button', { name: 'Play a sample of Voice 1' });
+
+    await pressFor(button, HOLD_MS / 2);
+    await letGo(button);
+    expect(audio().playbackRate).toBe(1);
+    expect(screen.getByRole('button', { name: 'Pause Voice 1' })).not.toBeNull();
+
+    await pressFor(button, HOLD_MS / 2);
+    await letGo(button);
+    expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  });
+
+  it('does the same with the space bar held down', async () => {
+    renderScreen();
+    const button = screen.getByRole('button', { name: 'Play a sample of Voice 1' });
+
+    fireEvent.keyDown(button, { key: ' ' });
+    await act(async () => { jest.advanceTimersByTime(HOLD_MS); });
+    expect(audio().playbackRate).toBe(2);
+
+    fireEvent.keyUp(button, { key: ' ' });
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(audio().playbackRate).toBe(1);
+    expect(window.HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
+  });
+
+  it('plays a sample twice as fast from its own line too', async () => {
+    renderScreen();
+    fireEvent.click(screen.getAllByRole('button', { name: text(messages.tagEachSample) })[0]);
+    const pill = screen.getByRole('button', { name: 'Play sample 2 of Voice 1' });
+
+    await pressFor(pill, HOLD_MS);
+    expect(audio().getAttribute('src')).toBe('https://s3.example/1-b.mp3');
+    expect(audio().playbackRate).toBe(2);
+    expect(pill.textContent).toBe('2×Sample 2');
+
+    await letGo(pill);
+    expect(audio().playbackRate).toBe(1);
+    expect(window.HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Pause sample 2 of Voice 1' })).not.toBeNull();
   });
 });

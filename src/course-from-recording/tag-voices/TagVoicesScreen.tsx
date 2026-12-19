@@ -11,6 +11,7 @@ import useServiceFile from '../data/useServiceFile';
 import type { Job, SpeakerGroup, SpeakerLabel } from '../data/api';
 import { lanesOf, lengthOf, marksFor } from './lanes';
 import type { Turn, Waveform } from './lanes';
+import HoldButton from './HoldButton';
 import messages from './messages';
 import SampleAnswers, { sampleName } from './SampleAnswers';
 import useSamplePlayer from './useSamplePlayer';
@@ -199,6 +200,11 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     const isCurrent = player.sample === sampleKey(current);
     const isPlaying = isCurrent && player.playing;
     const played = isCurrent ? player.played : 0;
+    // Held down: the sample plays twice as fast, on from where it is, until the button is let go.
+    const holdSample = (number: number) => {
+      if (!(player.sample === sampleKey(number) && player.playing)) { playSample(number); }
+      player.setFast(true);
+    };
     const time = duration(minutes);
     const outcomeMessage = {
       written: messages.timeWritten, 'left-out': messages.timeNotWritten, part: messages.timePartlyWritten,
@@ -207,15 +213,19 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     return (
       <li key={group} className="recording-voices__voice">
         <div className="recording-voices__who">
-          <button
-            type="button"
+          <HoldButton
             className={`recording-voices__play${isPlaying ? ' recording-voices__play--active' : ''}`}
             style={{ '--recording-played': `${Math.round(played * 100)}%` } as CSSProperties}
             aria-label={intl.formatMessage(isPlaying ? messages.pauseVoice : messages.playVoice, { voice })}
-            onClick={() => (isPlaying ? player.pause() : player.play(sampleKey(current), samples[current]))}
+            title={intl.formatMessage(messages.holdForSpeed)}
+            onTap={() => (isPlaying ? player.pause() : player.play(sampleKey(current), samples[current]))}
+            onHoldStart={() => holdSample(current)}
+            onHoldEnd={() => player.setFast(false)}
           >
-            <Icon src={isPlaying ? Pause : PlayArrow} />
-          </button>
+            {isPlaying && player.fast
+              ? <span className="recording-voices__fast">{intl.formatMessage(messages.doubleSpeed)}</span>
+              : <Icon src={isPlaying ? Pause : PlayArrow} />}
+          </HoldButton>
           <div className="recording-voices__info">
             <h3 className="recording-voices__name">{voice}</h3>
             <p className="recording-voices__meta">
@@ -278,7 +288,10 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
               tags={tags}
               choices={choices}
               playing={isPlaying ? current : null}
+              fast={player.fast}
               onPlay={(number) => (isPlaying && number === current ? player.pause() : playSample(number))}
+              onHold={holdSample}
+              onRelease={() => player.setFast(false)}
               onChange={(number, value) => chooseSample(speakers, number, value)}
               disabled={saving}
               showMissing={untagged.includes(group)}

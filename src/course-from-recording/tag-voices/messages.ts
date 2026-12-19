@@ -51,6 +51,16 @@ const messages = defineMessages({
     defaultMessage: 'Play sample {number} of {voice}',
     description: 'Accessible name of the button that plays one of a voice’s samples.',
   },
+  holdForSpeed: {
+    id: 'studio-extension.courseFromRecording.tagVoices.holdForSpeed',
+    defaultMessage: 'Hold to play at double speed',
+    description: 'Tooltip of the play buttons, and read out by screen readers: holding one down plays twice as fast.',
+  },
+  doubleSpeed: {
+    id: 'studio-extension.courseFromRecording.tagVoices.doubleSpeed',
+    defaultMessage: '2×',
+    description: 'On a play button while it is held down and the sample plays twice as fast.',
+  },
   pauseSample: {
     id: 'studio-extension.courseFromRecording.tagVoices.pauseSample',
     defaultMessage: 'Pause sample {number} of {voice}',
