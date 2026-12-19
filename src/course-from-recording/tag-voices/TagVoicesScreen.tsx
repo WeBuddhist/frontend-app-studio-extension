@@ -12,6 +12,7 @@ import type { Job, SpeakerGroup, SpeakerLabel } from '../data/api';
 import { lanesOf, lengthOf, marksFor } from './lanes';
 import type { Turn, Waveform } from './lanes';
 import messages from './messages';
+import SampleAnswers, { sampleName } from './SampleAnswers';
 import useSamplePlayer from './useSamplePlayer';
 import VoiceLane from './VoiceLane';
 
@@ -25,6 +26,28 @@ const LABELS: { value: SpeakerLabel; message: typeof messages.labelTeacher }[] =
 /** The voice's choices are radio buttons of this name; ChoiceCards gives each its id from it. */
 const choiceName = (group: string) => `recording-voice-${group}`;
 
+/** A voice's answer: one tag for all of it, or, when its samples don't all sound alike, a tag for each sample. */
+type Answer =
+  | { each: false; label?: SpeakerLabel }
+  | { each: true; tags: (SpeakerLabel | undefined)[] };
+
+const NO_ANSWER: Answer = { each: false };
+
+/** A tag for each sample: the voice's one tag counts for all of them. */
+const tagsOf = (answer: Answer, count: number) => (
+  answer.each ? answer.tags : Array.from({ length: Math.max(1, count) }, () => answer.label)
+);
+
+/** The tag most samples have (the first one's in a tie): the voice's tag, for a Studio that takes one per voice. */
+const mainTag = (tags: (SpeakerLabel | undefined)[]) => {
+  const given = tags.filter((tag): tag is SpeakerLabel => !!tag);
+  const count = (tag: SpeakerLabel) => given.filter((other) => other === tag).length;
+  return given.reduce<SpeakerLabel | undefined>(
+    (best, tag) => (best && count(best) >= count(tag) ? best : tag),
+    undefined,
+  );
+};
+
 interface TagVoicesScreenProps {
   job: Job;
   /** Called with the queued job once the tags are saved. */
@@ -36,12 +59,13 @@ interface TagVoicesScreenProps {
 /**
  * Recordings with more than one speaker: the service has grouped the voices and the job waits here.
  * The author sees where each voice speaks, plays a few short samples, and says who it is; only the
- * teacher is transcribed (and the chanting, with prayer texts to match it to).
+ * teacher is transcribed (and the chanting, with prayer texts to match it to). When a voice's samples
+ * don't all sound alike, the author can tag each sample instead.
  */
 const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenProps) => {
   const intl = useIntl();
   const player = useSamplePlayer(onSamplesExpired);
-  const [labels, setLabels] = useState<Record<string, SpeakerLabel>>({});
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [untagged, setUntagged] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -71,6 +95,7 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
   const prayerNames = (job.prayerTexts ?? []).map((prayer) => prayer.name);
   const withPrayers = prayerNames.length > 0;
   const isWritten = (label: SpeakerLabel) => label === 'teacher' || (label === 'chanting' && withPrayers);
+  const choices = LABELS.map(({ value, message }) => ({ value, label: intl.formatMessage(message) }));
 
   // "25 s" for a short voice, "12 min" for a long one.
   const duration = (minutes: number) => (
@@ -78,18 +103,35 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
       ? intl.formatMessage(messages.durationSeconds, { seconds: Math.max(1, Math.round(minutes * 60)) })
       : intl.formatMessage(messages.durationMinutes, { minutes: Math.round(minutes) })
   );
-  const minutesOf = (label: SpeakerLabel) => job.speakerGroups
-    .filter(({ group }) => labels[group] === label)
-    .reduce((sum, { minutes }) => sum + minutes, 0);
+  const answerOf = (group: string) => answers[group] ?? NO_ANSWER;
+  const tagsFor = ({ group, samples }: SpeakerGroup) => tagsOf(answerOf(group), samples.length);
+  const allTags = job.speakerGroups.flatMap(tagsFor);
+  // A voice tagged sample by sample counts in parts, as its samples do.
+  const minutesOf = (label: SpeakerLabel) => job.speakerGroups.reduce((sum, voice) => {
+    const tags = tagsFor(voice);
+    return sum + (voice.minutes * tags.filter((tag) => tag === label).length) / tags.length;
+  }, 0);
   const teacherMinutes = minutesOf('teacher');
   const chantingMinutes = withPrayers ? minutesOf('chanting') : 0;
-  const missing = job.speakerGroups.map(({ group }) => group).filter((group) => !labels[group]);
-  const noChanting = withPrayers && !missing.length && !Object.values(labels).includes('chanting');
+  const missing = job.speakerGroups.filter((voice) => !tagsFor(voice).every(Boolean)).map(({ group }) => group);
+  const noChanting = withPrayers && !missing.length && !allTags.includes('chanting');
 
-  const choose = (group: string, label: SpeakerLabel) => {
-    setLabels((current) => ({ ...current, [group]: label }));
+  const answered = (group: string, answer: (current: Answer) => Answer) => {
+    setAnswers((current) => ({ ...current, [group]: answer(current[group] ?? NO_ANSWER) }));
     setUntagged((current) => current.filter((item) => item !== group));
     setError('');
+  };
+  const chooseSample = (voice: SpeakerGroup, index: number, label: SpeakerLabel) => answered(voice.group, (current) => {
+    const tags = [...tagsOf(current, voice.samples.length)];
+    tags[index] = label;
+    return { each: true, tags };
+  });
+  const switchAnswer = (voice: SpeakerGroup) => {
+    const answer = answerOf(voice.group);
+    setAnswers((current) => ({
+      ...current,
+      [voice.group]: answer.each ? { each: false, label: mainTag(answer.tags) } : { each: true, tags: tagsFor(voice) },
+    }));
   };
 
   const onSubmit = async (event: FormEvent) => {
@@ -97,36 +139,70 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     setUntagged(missing);
     if (missing.length) {
       // With many voices the one that was missed can be far from the button: go there.
-      const choice = document.getElementById(`${choiceName(missing[0])}-${LABELS[0].value}`);
+      const first = job.speakerGroups.find(({ group }) => group === missing[0]) as SpeakerGroup;
+      const answer = answerOf(first.group);
+      const name = answer.each
+        ? sampleName(choiceName(first.group), answer.tags.findIndex((tag) => !tag))
+        : choiceName(first.group);
+      const choice = document.getElementById(`${name}-${LABELS[0].value}`);
       choice?.focus({ preventScroll: true });
       choice?.scrollIntoView?.({ block: 'center' });
       return;
     }
-    if (!Object.values(labels).includes('teacher')) {
+    if (!allTags.includes('teacher')) {
       setError(intl.formatMessage(messages.errorNoTeacher));
       return;
     }
     setSaving(true);
     setError('');
     player.pause();
+    const labels = Object.fromEntries(job.speakerGroups.map((voice) => [voice.group, mainTag(tagsFor(voice))]));
+    const sampleLabels = Object.fromEntries(
+      job.speakerGroups.filter(({ group }) => answerOf(group).each).map((voice) => [voice.group, tagsFor(voice)]),
+    );
     try {
-      onTagged(await tagVoices(job.id, labels));
+      onTagged(await tagVoices(
+        job.id,
+        labels as Record<string, SpeakerLabel>,
+        sampleLabels as Record<string, SpeakerLabel[]>,
+      ));
     } catch (saveError) {
       setError(apiErrorMessage(saveError, intl.formatMessage(messages.errorSave)));
       setSaving(false);
     }
   };
 
-  const voiceRow = ({ group, minutes, samples }: SpeakerGroup, index: number) => {
+  const errorLine = (message: typeof messages.errorUntagged) => (
+    <p className="recording-voices__error" role="alert">
+      <Icon src={ErrorIcon} className="recording-voices__error-icon" />
+      {intl.formatMessage(message)}
+    </p>
+  );
+
+  const voiceRow = (speakers: SpeakerGroup, index: number) => {
+    const { group, minutes, samples } = speakers;
     const voice = intl.formatMessage(messages.voiceName, { number: index + 1 });
-    const label = labels[group];
+    const answer = answerOf(group);
+    const tags = tagsFor(speakers);
+    const written = tags.filter((tag) => tag && isWritten(tag)).length;
+    let outcome: 'written' | 'left-out' | 'part' | undefined;
+    if (tags.every(Boolean)) {
+      outcome = (written === tags.length && 'written') || (written === 0 && 'left-out') || 'part';
+    }
     const lane = lanes?.[group];
     const current = sampleIndex[group] ?? 0;
     const sampleKey = (number: number) => `${group}-${number}`;
+    const playSample = (number: number) => {
+      setSampleIndex((chosen) => ({ ...chosen, [group]: number }));
+      player.play(sampleKey(number), samples[number]);
+    };
     const isCurrent = player.sample === sampleKey(current);
     const isPlaying = isCurrent && player.playing;
     const played = isCurrent ? player.played : 0;
     const time = duration(minutes);
+    const outcomeMessage = {
+      written: messages.timeWritten, 'left-out': messages.timeNotWritten, part: messages.timePartlyWritten,
+    };
 
     return (
       <li key={group} className="recording-voices__voice">
@@ -143,11 +219,9 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
           <div className="recording-voices__info">
             <h3 className="recording-voices__name">{voice}</h3>
             <p className="recording-voices__meta">
-              {label
-                ? intl.formatMessage(isWritten(label) ? messages.timeWritten : messages.timeNotWritten, { time })
-                : time}
+              {outcome ? intl.formatMessage(outcomeMessage[outcome], { time }) : time}
             </p>
-            {samples.length > 1 && (
+            {samples.length > 1 && !answer.each && (
               <div
                 className="recording-voices__samples"
                 role="group"
@@ -156,22 +230,31 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                 <span className="recording-voices__samples-label" aria-hidden="true">
                   {intl.formatMessage(messages.samples)}
                 </span>
-                {samples.map((url, number) => (
+                {samples.map((_url, number) => (
                   <button
                     key={sampleKey(number)}
                     type="button"
                     className={`recording-voices__sample${number === current ? ' recording-voices__sample--current' : ''}`}
                     aria-label={intl.formatMessage(messages.playSample, { number: number + 1, voice })}
                     aria-current={number === current}
-                    onClick={() => {
-                      setSampleIndex((chosen) => ({ ...chosen, [group]: number }));
-                      player.play(sampleKey(number), url);
-                    }}
+                    onClick={() => playSample(number)}
                   >
                     {number + 1}
                   </button>
                 ))}
               </div>
+            )}
+            {samples.length > 1 && (
+              <Button
+                type="button"
+                variant="link"
+                size="inline"
+                className="recording-voices__each-toggle"
+                onClick={() => switchAnswer(speakers)}
+                disabled={saving}
+              >
+                {intl.formatMessage(answer.each ? messages.oneAnswer : messages.tagEachSample)}
+              </Button>
             )}
           </div>
         </div>
@@ -184,29 +267,48 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
               label={intl.formatMessage(messages.laneLabel, {
                 voice, times: lane.times, first: clock(lane.first), last: clock(lane.last),
               })}
-              outcome={label && (isWritten(label) ? 'written' : 'left-out')}
+              outcome={outcome === 'part' ? undefined : outcome}
             />
           )}
-          <span id={`${choiceName(group)}-question`} className="sr-only">
-            {intl.formatMessage(messages.whoIsThisVoice, { voice })}
-          </span>
-          <ChoiceCards<SpeakerLabel>
-            inline
-            name={choiceName(group)}
-            labelledBy={`${choiceName(group)}-question`}
-            choices={LABELS.map(({ value, message }) => ({ value, label: intl.formatMessage(message) }))}
-            value={label ?? ''}
-            onChange={(value) => choose(group, value)}
-            disabled={saving}
-            note={label === 'chanting' && withPrayers
-              ? intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') }) : undefined}
-            error={untagged.includes(group) && (
-              <p className="recording-voices__error" role="alert">
-                <Icon src={ErrorIcon} className="recording-voices__error-icon" />
-                {intl.formatMessage(messages.errorUntagged)}
-              </p>
-            )}
-          />
+          {answer.each ? (
+            <SampleAnswers
+              name={choiceName(group)}
+              voice={voice}
+              count={samples.length}
+              tags={tags}
+              choices={choices}
+              playing={isPlaying ? current : null}
+              onPlay={(number) => (isPlaying && number === current ? player.pause() : playSample(number))}
+              onChange={(number, value) => chooseSample(speakers, number, value)}
+              disabled={saving}
+              showMissing={untagged.includes(group)}
+            >
+              {withPrayers && tags.includes('chanting') && (
+                <p className="recording-choice__note">
+                  {intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') })}
+                </p>
+              )}
+              {untagged.includes(group) && errorLine(messages.errorUntaggedSamples)}
+            </SampleAnswers>
+          ) : (
+            <>
+              <span id={`${choiceName(group)}-question`} className="sr-only">
+                {intl.formatMessage(messages.whoIsThisVoice, { voice })}
+              </span>
+              <ChoiceCards<SpeakerLabel>
+                inline
+                name={choiceName(group)}
+                labelledBy={`${choiceName(group)}-question`}
+                choices={choices}
+                value={answer.label ?? ''}
+                onChange={(value) => answered(group, () => ({ each: false, label: value }))}
+                disabled={saving}
+                note={answer.label === 'chanting' && withPrayers
+                  ? intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') }) : undefined}
+                error={untagged.includes(group) && errorLine(messages.errorUntagged)}
+              />
+            </>
+          )}
         </div>
       </li>
     );

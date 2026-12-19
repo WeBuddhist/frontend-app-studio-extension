@@ -255,7 +255,56 @@ it('saves the tags and continues', async () => {
   await submit(user);
 
   await waitFor(() => expect(onTagged).toHaveBeenCalledWith(queued));
-  expect(mockedApi.tagVoices).toHaveBeenCalledWith('job-1', { 1: 'teacher', 2: 'translator' });
+  expect(mockedApi.tagVoices).toHaveBeenCalledWith('job-1', { 1: 'teacher', 2: 'translator' }, {});
+});
+
+describe('a voice whose samples don’t sound alike', () => {
+  const voiceItem = (voice: string) => screen.getByRole('heading', { name: voice }).closest('li') as HTMLElement;
+  const sample = (number: number) => screen.getByRole('radiogroup', { name: `Who is sample ${number} of Voice 1?` });
+  const tagEach = (user: ReturnType<typeof userEvent.setup>) => user.click(
+    within(voiceItem('Voice 1')).getByRole('button', { name: text(messages.tagEachSample) }),
+  );
+
+  it('is tagged sample by sample, and keeps one tag for the voice too', async () => {
+    const user = userEvent.setup();
+    mockedApi.tagVoices.mockResolvedValue({ ...job, status: 'queued' } as api.Job);
+    renderScreen();
+
+    // Voice 2 has one sample: nothing to tag apart.
+    expect(within(voiceItem('Voice 2')).queryByRole('button', { name: text(messages.tagEachSample) })).toBeNull();
+    await tagEach(user);
+    await user.click(within(sample(1)).getByRole('radio', { name: 'Chanting or prayers' }));
+    await tag(user, 'Voice 2', 'Translator');
+    await submit(user);
+
+    expect(screen.getByText(text(messages.errorUntaggedSamples))).not.toBeNull();
+    expect(mockedApi.tagVoices).not.toHaveBeenCalled();
+
+    await user.click(within(sample(2)).getByRole('radio', { name: 'Teacher' }));
+    expect(within(voiceItem('Voice 1')).getByText('95 min, partly written down')).not.toBeNull();
+    await submit(user);
+
+    // The voice's one tag is what most of its samples are, the first one's in a tie.
+    await waitFor(() => expect(mockedApi.tagVoices).toHaveBeenCalledWith(
+      'job-1',
+      { 1: 'chanting', 2: 'translator' },
+      { 1: ['chanting', 'teacher'] },
+    ));
+  });
+
+  it('starts from the voice’s answer, and goes back to the one most of its samples have', async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await tag(user, 'Voice 1', 'Translator');
+    await tagEach(user);
+    expect((within(sample(1)).getByRole('radio', { name: 'Translator' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(sample(2)).getByRole('radio', { name: 'Translator' }) as HTMLInputElement).checked).toBe(true);
+
+    await user.click(within(sample(1)).getByRole('radio', { name: 'Teacher' }));
+    await user.click(within(voiceItem('Voice 1')).getByRole('button', { name: text(messages.oneAnswer) }));
+    expect((choice('Voice 1', 'Teacher') as HTMLInputElement).checked).toBe(true);
+  });
 });
 
 it('shows Studio’s reason when the tags are refused', async () => {

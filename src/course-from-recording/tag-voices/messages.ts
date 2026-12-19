@@ -51,6 +51,21 @@ const messages = defineMessages({
     defaultMessage: 'Play sample {number} of {voice}',
     description: 'Accessible name of the button that plays one of a voice’s samples.',
   },
+  pauseSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.pauseSample',
+    defaultMessage: 'Pause sample {number} of {voice}',
+    description: 'Accessible name of a sample’s play button while the sample plays, when each sample is tagged.',
+  },
+  sampleNumber: {
+    id: 'studio-extension.courseFromRecording.tagVoices.sampleNumber',
+    defaultMessage: 'Sample {number}',
+    description: 'On the play button of one sample, when the author tags each sample.',
+  },
+  eachSampleHelp: {
+    id: 'studio-extension.courseFromRecording.tagVoices.eachSampleHelp',
+    defaultMessage: 'Listen to each sample and say who it is. The rest of {voice} goes with the sample it sounds most like.',
+    description: 'Over the samples of a voice the author tags sample by sample.',
+  },
   whoIsThisVoice: {
     id: 'studio-extension.courseFromRecording.tagVoices.whoIsThisVoice',
     defaultMessage: 'Who is {voice}?',
@@ -70,6 +85,36 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.tagVoices.timeNotWritten',
     defaultMessage: '{time}, left out',
     description: 'Under a voice’s name once it is tagged: how long it speaks, and that it is not transcribed.',
+  },
+  timePartlyWritten: {
+    id: 'studio-extension.courseFromRecording.tagVoices.timePartlyWritten',
+    defaultMessage: '{time}, partly written down',
+    description: 'Under a voice’s name when some of its samples are tagged to be transcribed and some are not.',
+  },
+  tagEachSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.tagEachSample',
+    defaultMessage: 'Tag each sample',
+    description: 'Button under a voice’s samples, for when they don’t all sound alike: answer for each sample on its own.',
+  },
+  oneAnswer: {
+    id: 'studio-extension.courseFromRecording.tagVoices.oneAnswer',
+    defaultMessage: 'One answer for all',
+    description: 'Button that goes back from tagging each sample to one answer for the whole voice.',
+  },
+  whoIsSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.whoIsSample',
+    defaultMessage: 'Who is sample {number} of {voice}?',
+    description: 'Accessible name of the tag choices of one sample, when the author tags each sample.',
+  },
+  errorUntaggedSamples: {
+    id: 'studio-extension.courseFromRecording.tagVoices.errorUntaggedSamples',
+    defaultMessage: 'Say who each sample is.',
+    description: 'Error under a voice whose samples are tagged one by one, when one has no tag.',
+  },
+  errorUntaggedSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.errorUntaggedSample',
+    defaultMessage: 'Say who this sample is.',
+    description: 'Read out by screen readers for one sample that has no tag yet.',
   },
   introWithPrayers: {
     id: 'studio-extension.courseFromRecording.tagVoices.introWithPrayers',
