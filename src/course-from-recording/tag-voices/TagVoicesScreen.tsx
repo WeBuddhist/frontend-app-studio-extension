@@ -14,6 +14,7 @@ import type { Turn, Waveform } from './lanes';
 import HoldButton from './HoldButton';
 import messages from './messages';
 import SampleAnswers, { sampleName } from './SampleAnswers';
+import useHoldHint from './useHoldHint';
 import useSamplePlayer from './useSamplePlayer';
 import VoiceLane from './VoiceLane';
 
@@ -66,6 +67,9 @@ interface TagVoicesScreenProps {
 const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenProps) => {
   const intl = useIntl();
   const player = useSamplePlayer(onSamplesExpired);
+  // The first few times a sample starts, a hint over its play button says it can be held down for 2× speed.
+  const hint = useHoldHint();
+  const holdText = intl.formatMessage(messages.holdForSpeed);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [untagged, setUntagged] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -217,9 +221,21 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
             className={`recording-voices__play${isPlaying ? ' recording-voices__play--active' : ''}`}
             style={{ '--recording-played': `${Math.round(played * 100)}%` } as CSSProperties}
             aria-label={intl.formatMessage(isPlaying ? messages.pauseVoice : messages.playVoice, { voice })}
-            title={intl.formatMessage(messages.holdForSpeed)}
-            onTap={() => (isPlaying ? player.pause() : player.play(sampleKey(current), samples[current]))}
-            onHoldStart={() => holdSample(current)}
+            title={holdText}
+            hint={hint.at === choiceName(group) ? { text: holdText, leaving: hint.leaving } : null}
+            onTap={() => {
+              if (isPlaying) {
+                player.pause();
+                hint.hide();
+              } else {
+                player.play(sampleKey(current), samples[current]);
+                hint.show(choiceName(group));
+              }
+            }}
+            onHoldStart={() => {
+              hint.learned();
+              holdSample(current);
+            }}
             onHoldEnd={() => player.setFast(false)}
           >
             {isPlaying && player.fast
@@ -289,8 +305,20 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
               choices={choices}
               playing={isPlaying ? current : null}
               fast={player.fast}
-              onPlay={(number) => (isPlaying && number === current ? player.pause() : playSample(number))}
-              onHold={holdSample}
+              hint={{ text: holdText, at: hint.at, leaving: hint.leaving }}
+              onPlay={(number) => {
+                if (isPlaying && number === current) {
+                  player.pause();
+                  hint.hide();
+                } else {
+                  playSample(number);
+                  hint.show(sampleName(choiceName(group), number));
+                }
+              }}
+              onHold={(number) => {
+                hint.learned();
+                holdSample(number);
+              }}
               onRelease={() => player.setFast(false)}
               onChange={(number, value) => chooseSample(speakers, number, value)}
               disabled={saving}

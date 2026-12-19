@@ -53,8 +53,8 @@ const messages = defineMessages({
   },
   holdForSpeed: {
     id: 'studio-extension.courseFromRecording.tagVoices.holdForSpeed',
-    defaultMessage: 'Hold to play at double speed',
-    description: 'Tooltip of the play buttons, and read out by screen readers: holding one down plays twice as fast.',
+    defaultMessage: 'Hold for 2× speed',
+    description: 'Tooltip of the play buttons, read out by screen readers, and the hint that shows over a play button for a few seconds the first times a sample plays: holding the button down plays twice as fast.',
   },
   doubleSpeed: {
     id: 'studio-extension.courseFromRecording.tagVoices.doubleSpeed',

@@ -28,6 +28,8 @@ interface SampleAnswersProps {
   /** A sample's button held down, and let go. */
   onHold: (index: number) => void;
   onRelease: () => void;
+  /** The hold hint, and the button it is over (a sample's is named by sampleName). */
+  hint: { text: string; at: string | null; leaving: boolean };
   onChange: (index: number, label: SpeakerLabel) => void;
   disabled: boolean;
   /** Marks the samples that still have no answer. */
@@ -41,8 +43,8 @@ interface SampleAnswersProps {
  * beside it, each with its name on it, as for a whole voice.
  */
 const SampleAnswers = ({
-  name, voice, count, tags, choices, playing, fast, onPlay, onHold, onRelease, onChange, disabled, showMissing,
-  children = null,
+  name, voice, count, tags, choices, playing, fast, onPlay, onHold, onRelease, hint, onChange, disabled,
+  showMissing, children = null,
 }: SampleAnswersProps) => {
   const intl = useIntl();
   return (
@@ -59,7 +61,8 @@ const SampleAnswers = ({
                 aria-label={intl.formatMessage(heard ? messages.pauseSample : messages.playSample, {
                   number: index + 1, voice,
                 })}
-                title={intl.formatMessage(messages.holdForSpeed)}
+                title={hint.text}
+                hint={hint.at === id ? { text: hint.text, leaving: hint.leaving } : null}
                 onTap={() => onPlay(index)}
                 onHoldStart={() => onHold(index)}
                 onHoldEnd={onRelease}

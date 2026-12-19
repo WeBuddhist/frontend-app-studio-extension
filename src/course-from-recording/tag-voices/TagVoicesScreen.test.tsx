@@ -9,6 +9,7 @@ import * as api from '../data/api';
 import { HOLD_MS } from './HoldButton';
 import TagVoicesScreen from './TagVoicesScreen';
 import messages from './messages';
+import { HINT_LEAVE_MS, HINT_MS, HINT_TIMES } from './useHoldHint';
 
 jest.mock('../data/api', () => ({
   ...jest.requireActual('../data/api'),
@@ -492,5 +493,73 @@ describe('holding a play button down', () => {
     expect(audio().playbackRate).toBe(1);
     expect(window.HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Pause sample 2 of Voice 1' })).not.toBeNull();
+  });
+});
+
+describe('the hint to hold a play button for 2×', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    window.localStorage.clear();
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const hint = () => screen.queryByText(text(messages.holdForSpeed));
+  const voice1 = () => screen.getByRole('button', { name: /^(Play a sample of|Pause) Voice 1$/ });
+  const tap = async (button: HTMLElement) => {
+    fireEvent.click(button);
+    await act(async () => {});
+  };
+  const wait = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
+
+  it('shows over the play button when a sample starts, and goes by itself after a few seconds', async () => {
+    renderScreen();
+    expect(hint()).toBeNull();
+
+    await tap(voice1());
+    expect(within(voice1().parentElement as HTMLElement).getByText(text(messages.holdForSpeed))).not.toBeNull();
+
+    await wait(HINT_MS + HINT_LEAVE_MS);
+    expect(hint()).toBeNull();
+  });
+
+  it('goes when the sample is paused', async () => {
+    renderScreen();
+    await tap(voice1());
+    await tap(voice1());
+    await wait(HINT_LEAVE_MS);
+    expect(hint()).toBeNull();
+  });
+
+  it('comes only the first few times', async () => {
+    renderScreen();
+    for (let time = 0; time < HINT_TIMES; time += 1) {
+      await tap(voice1()); // eslint-disable-line no-await-in-loop
+      expect(hint()).not.toBeNull();
+      await tap(voice1()); // eslint-disable-line no-await-in-loop
+      await wait(HINT_LEAVE_MS); // eslint-disable-line no-await-in-loop
+    }
+    await tap(voice1());
+    expect(hint()).toBeNull();
+  });
+
+  it('never comes again once a play button has been held down', async () => {
+    renderScreen();
+    const voice2 = screen.getByRole('button', { name: 'Play a sample of Voice 2' });
+    fireEvent.pointerDown(voice2);
+    await wait(HOLD_MS);
+    fireEvent.pointerUp(voice2);
+    await tap(voice2);
+
+    await tap(voice1());
+    expect(hint()).toBeNull();
+  });
+
+  it('shows over a sample’s own play button too', async () => {
+    renderScreen();
+    fireEvent.click(screen.getAllByRole('button', { name: text(messages.tagEachSample) })[0]);
+
+    await tap(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' }));
+    const pill = screen.getByRole('button', { name: 'Pause sample 2 of Voice 1' });
+    expect(within(pill.parentElement as HTMLElement).getByText(text(messages.holdForSpeed))).not.toBeNull();
   });
 });

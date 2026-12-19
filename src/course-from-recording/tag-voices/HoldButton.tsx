@@ -13,6 +13,8 @@ interface HoldButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   onHoldStart: () => void;
   /** ...and let go. */
   onHoldEnd: () => void;
+  /** A short hint over the button, while it is shown; on its way out when leaving. */
+  hint?: { text: string; leaving: boolean } | null;
 }
 
 /**
@@ -20,7 +22,7 @@ interface HoldButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
  * not a tap, so it is let pass without doing anything.
  */
 const HoldButton = ({
-  onTap, onHoldStart, onHoldEnd, children, ...props
+  onTap, onHoldStart, onHoldEnd, hint = null, children, ...props
 }: HoldButtonProps) => {
   const press = useRef<Press>('idle');
   const timer = useRef<number>();
@@ -45,7 +47,7 @@ const HoldButton = ({
     press.current = 'idle';
   };
 
-  return (
+  const button = (
     <button
       type="button"
       {...props}
@@ -75,6 +77,17 @@ const HoldButton = ({
     >
       {children}
     </button>
+  );
+  // The hint only repeats what the button's title says to screen readers, so they don't hear it twice.
+  return (
+    <span className="recording-voices__hold">
+      {button}
+      {hint && (
+        <span className={`recording-voices__hint${hint.leaving ? ' recording-voices__hint--leaving' : ''}`} aria-hidden="true">
+          {hint.text}
+        </span>
+      )}
+    </span>
   );
 };
 
