@@ -41,10 +41,15 @@ const messages = defineMessages({
     defaultMessage: 'Samples of {voice}',
     description: 'Accessible name of the numbered buttons that play a voice’s samples.',
   },
-  samples: {
-    id: 'studio-extension.courseFromRecording.tagVoices.samples',
-    defaultMessage: 'Sample',
-    description: 'Before the numbered buttons that play a voice’s samples: "Sample 1 2 3".',
+  sampleAt: {
+    id: 'studio-extension.courseFromRecording.tagVoices.sampleAt',
+    defaultMessage: 'Sample {number}, at {time}',
+    description: 'Tooltip of a sample’s numbered mark on a voice’s lane: where in the recording it was cut from.',
+  },
+  playSampleFrom: {
+    id: 'studio-extension.courseFromRecording.tagVoices.playSampleFrom',
+    defaultMessage: 'Play sample {number} of {voice}, from {time}',
+    description: 'Accessible name of a sample’s numbered mark on a voice’s lane: it plays the sample cut from that time.',
   },
   playSample: {
     id: 'studio-extension.courseFromRecording.tagVoices.playSample',

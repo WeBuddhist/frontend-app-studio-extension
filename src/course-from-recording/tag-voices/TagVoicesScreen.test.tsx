@@ -563,3 +563,35 @@ describe('the hint to hold a play button for 2×', () => {
     expect(within(pill.parentElement as HTMLElement).getByText(text(messages.holdForSpeed))).not.toBeNull();
   });
 });
+
+describe('where the samples come from', () => {
+  // Voice 1 speaks from 0 to 600 s and from 1200 to 1500 s: the service cut its three samples at 3:10, 6:30 and 22:20.
+  const threeSamples = {
+    ...job,
+    speakerGroups: [
+      { group: '1', minutes: 95.4, samples: ['https://s3.example/1-a.mp3', 'https://s3.example/1-b.mp3', 'https://s3.example/1-c.mp3'] },
+      job.speakerGroups[1],
+    ],
+  } as api.Job;
+
+  it('marks each sample on its voice’s lane, where it was cut from, and plays it from there', async () => {
+    const user = userEvent.setup();
+    renderScreen(threeSamples);
+
+    const mark = await screen.findByRole('button', { name: 'Play sample 2 of Voice 1, from 6:30' });
+    expect(mark.getAttribute('title')).toBe('Sample 2, at 6:30');
+    expect(screen.getByRole('button', { name: 'Play sample 1 of Voice 1, from 3:10' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Play sample 3 of Voice 1, from 22:20' })).not.toBeNull();
+
+    await user.click(mark);
+    expect(document.querySelector('audio')?.getAttribute('src')).toBe('https://s3.example/1-b.mp3');
+    expect(mark.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('offers to tag each sample under the answers it changes', () => {
+    renderScreen();
+    const link = within(row('Voice 1')).getByRole('button', { name: text(messages.tagEachSample) });
+    // eslint-disable-next-line no-bitwise
+    expect(who('Voice 1').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

@@ -14,6 +14,8 @@ import type { Turn, Waveform } from './lanes';
 import HoldButton from './HoldButton';
 import messages from './messages';
 import SampleAnswers, { sampleName } from './SampleAnswers';
+import SampleMarks from './SampleMarks';
+import sampleSpans from './samples';
 import useHoldHint from './useHoldHint';
 import useSamplePlayer from './useSamplePlayer';
 import VoiceLane from './VoiceLane';
@@ -95,6 +97,16 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     [timeline, waveform, lanesLoading],
   );
   const total = lengthOf(timeline ?? []);
+  // Where on its lane each voice's samples were cut from (the service cut them from this timeline, by the same rule).
+  const samplePlaces = useMemo(() => {
+    if (!lanes || !timeline || !total) { return {}; }
+    return Object.fromEntries(job.speakerGroups.map(({ group, samples }) => {
+      const spans = sampleSpans(timeline.filter((turn) => turn.group === group));
+      return [group, spans.length === samples.length
+        ? spans.map(([start, length]) => ({ at: (start + length / 2) / total, start }))
+        : null];
+    }));
+  }, [lanes, timeline, total, job.speakerGroups]);
 
   // With prayer texts the chanting is written down too, and matched to them.
   const prayerNames = (job.prayerTexts ?? []).map((prayer) => prayer.name);
@@ -247,54 +259,34 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
             <p className="recording-voices__meta">
               {outcome ? intl.formatMessage(outcomeMessage[outcome], { time }) : time}
             </p>
-            {samples.length > 1 && !answer.each && (
-              <div
-                className="recording-voices__samples"
-                role="group"
-                aria-label={intl.formatMessage(messages.samplesOf, { voice })}
-              >
-                <span className="recording-voices__samples-label" aria-hidden="true">
-                  {intl.formatMessage(messages.samples)}
-                </span>
-                {samples.map((_url, number) => (
-                  <button
-                    key={sampleKey(number)}
-                    type="button"
-                    className={`recording-voices__sample${number === current ? ' recording-voices__sample--current' : ''}`}
-                    aria-label={intl.formatMessage(messages.playSample, { number: number + 1, voice })}
-                    aria-current={number === current}
-                    onClick={() => playSample(number)}
-                  >
-                    {number + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-            {samples.length > 1 && (
-              <Button
-                type="button"
-                variant="link"
-                size="inline"
-                className="recording-voices__each-toggle"
-                onClick={() => switchAnswer(speakers)}
-                disabled={saving}
-              >
-                {intl.formatMessage(answer.each ? messages.oneAnswer : messages.tagEachSample)}
-              </Button>
-            )}
           </div>
         </div>
 
         <div className="recording-voices__answer">
-          {lanesLoading && <div className="recording-voices__lane" />}
-          {lane && (
-            <VoiceLane
-              bars={lane.bars}
-              label={intl.formatMessage(messages.laneLabel, {
-                voice, times: lane.times, first: clock(lane.first), last: clock(lane.last),
-              })}
-              outcome={outcome === 'part' ? undefined : outcome}
-            />
+          {(lanesLoading || lane || samples.length > 1) && (
+            <div className="recording-voices__track">
+              {lanesLoading && <div className="recording-voices__lane" />}
+              {lane && (
+                <VoiceLane
+                  bars={lane.bars}
+                  label={intl.formatMessage(messages.laneLabel, {
+                    voice, times: lane.times, first: clock(lane.first), last: clock(lane.last),
+                  })}
+                  outcome={outcome === 'part' ? undefined : outcome}
+                />
+              )}
+              {/* Tagged sample by sample, each sample's line has its own play button: marks only to show where. */}
+              {samples.length > 1 && (samplePlaces[group] || !answer.each) && (
+                <SampleMarks
+                  voice={voice}
+                  count={samples.length}
+                  places={samplePlaces[group] ?? null}
+                  over={lanesLoading || !!lane}
+                  current={current}
+                  onPlay={playSample}
+                />
+              )}
+            </div>
           )}
           {answer.each ? (
             <SampleAnswers
@@ -349,6 +341,19 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                 error={untagged.includes(group) && errorLine(messages.errorUntagged)}
               />
             </>
+          )}
+          {/* Under the answers it changes: one answer for the voice, or one for each sample. */}
+          {samples.length > 1 && (
+            <Button
+              type="button"
+              variant="link"
+              size="inline"
+              className="recording-voices__each-toggle"
+              onClick={() => switchAnswer(speakers)}
+              disabled={saving}
+            >
+              {intl.formatMessage(answer.each ? messages.oneAnswer : messages.tagEachSample)}
+            </Button>
           )}
         </div>
       </li>
