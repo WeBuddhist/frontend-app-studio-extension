@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import { Alert, Button, Icon } from '@openedx/paragon';
-import { Error as ErrorIcon, Pause, PlayArrow } from '@openedx/paragon/icons';
+import {
+  CallSplit, Error as ErrorIcon, Headphones, Pause, PlayArrow, TaskAlt,
+} from '@openedx/paragon/icons';
 
 import ChoiceCards from '../ChoiceCards';
 import { apiErrorMessage, tagVoices } from '../data/api';
@@ -16,7 +18,7 @@ import messages from './messages';
 import SampleAnswers, { sampleName } from './SampleAnswers';
 import SampleMarks from './SampleMarks';
 import sampleSpans from './samples';
-import useHoldHint from './useHoldHint';
+import useHint, { HOLD_HINT, SAMPLES_HINT } from './useHint';
 import useSamplePlayer from './useSamplePlayer';
 import VoiceLane from './VoiceLane';
 
@@ -70,8 +72,10 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
   const intl = useIntl();
   const player = useSamplePlayer(onSamplesExpired);
   // The first few times a sample starts, a hint over its play button says it can be held down for 2× speed.
-  const hint = useHoldHint();
+  const holdHint = useHint(HOLD_HINT);
   const holdText = intl.formatMessage(messages.holdForSpeed);
+  // When a voice's first sample starts, the first few times: a hint that it has other samples, over their marks.
+  const samplesHint = useHint(SAMPLES_HINT);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [untagged, setUntagged] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -107,6 +111,9 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
         : null];
     }));
   }, [lanes, timeline, total, job.speakerGroups]);
+
+  // Voices with more than one sample can be tagged sample by sample.
+  const severalSamples = job.speakerGroups.some(({ samples }) => samples.length > 1);
 
   // With prayer texts the chanting is written down too, and matched to them.
   const prayerNames = (job.prayerTexts ?? []).map((prayer) => prayer.name);
@@ -220,6 +227,20 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     const holdSample = (number: number) => {
       if (!(player.sample === sampleKey(number) && player.playing)) { playSample(number); }
       player.setFast(true);
+      holdHint.learned();
+    };
+    // A sample started with a tap. The voice's first one: the hint about its other samples comes before the one
+    // about holding for 2× (only one hint at a time). Any other: the author has found the other samples.
+    const startSample = (number: number, holdHintAt: string | null) => {
+      playSample(number);
+      if (number > 0) { samplesHint.learned(); }
+      const toOthers = number === 0 && samples.length > 1 && samplesHint.show(group);
+      if (!toOthers && holdHintAt) { holdHint.show(holdHintAt); }
+    };
+    const stop = () => {
+      player.pause();
+      holdHint.hide();
+      samplesHint.hide();
     };
     const time = duration(minutes);
     const outcomeMessage = {
@@ -234,20 +255,9 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
             style={{ '--recording-played': `${Math.round(played * 100)}%` } as CSSProperties}
             aria-label={intl.formatMessage(isPlaying ? messages.pauseVoice : messages.playVoice, { voice })}
             title={holdText}
-            hint={hint.at === choiceName(group) ? { text: holdText, leaving: hint.leaving } : null}
-            onTap={() => {
-              if (isPlaying) {
-                player.pause();
-                hint.hide();
-              } else {
-                player.play(sampleKey(current), samples[current]);
-                hint.show(choiceName(group));
-              }
-            }}
-            onHoldStart={() => {
-              hint.learned();
-              holdSample(current);
-            }}
+            hint={holdHint.at === choiceName(group) ? { text: holdText, leaving: holdHint.leaving } : null}
+            onTap={() => (isPlaying ? stop() : startSample(current, choiceName(group)))}
+            onHoldStart={() => holdSample(current)}
             onHoldEnd={() => player.setFast(false)}
           >
             {isPlaying && player.fast
@@ -283,7 +293,16 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
                   places={samplePlaces[group] ?? null}
                   over={lanesLoading || !!lane}
                   current={current}
-                  onPlay={playSample}
+                  onPlay={(number) => startSample(number, null)}
+                  others={samplesHint.at === group
+                    ? {
+                      text: intl.formatMessage(messages.otherSamples, {
+                        count: samples.length - 1,
+                        samples: intl.formatList(samples.slice(1).map((_url, other) => String(other + 2))),
+                      }),
+                      leaving: samplesHint.leaving,
+                    }
+                    : null}
                 />
               )}
             </div>
@@ -297,20 +316,11 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
               choices={choices}
               playing={isPlaying ? current : null}
               fast={player.fast}
-              hint={{ text: holdText, at: hint.at, leaving: hint.leaving }}
-              onPlay={(number) => {
-                if (isPlaying && number === current) {
-                  player.pause();
-                  hint.hide();
-                } else {
-                  playSample(number);
-                  hint.show(sampleName(choiceName(group), number));
-                }
-              }}
-              onHold={(number) => {
-                hint.learned();
-                holdSample(number);
-              }}
+              hint={{ text: holdText, at: holdHint.at, leaving: holdHint.leaving }}
+              onPlay={(number) => (isPlaying && number === current
+                ? stop()
+                : startSample(number, sampleName(choiceName(group), number)))}
+              onHold={holdSample}
               onRelease={() => player.setFast(false)}
               onChange={(number, value) => chooseSample(speakers, number, value)}
               disabled={saving}
@@ -364,11 +374,34 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     <form className="recording-voices" onSubmit={onSubmit} noValidate>
       <div>
         <h2 className="recording-voices__title">{intl.formatMessage(messages.title)}</h2>
-        <p className="recording-voices__intro">
-          {intl.formatMessage(withPrayers ? messages.introWithPrayers : messages.intro, {
-            count: job.speakerGroups.length,
-          })}
-        </p>
+        {/* What to do, in a few words each; the last only when a voice has more than one sample. */}
+        <ol className="recording-voices__steps">
+          {[
+            {
+              icon: Headphones,
+              title: intl.formatMessage(messages.stepListen, { count: job.speakerGroups.length }),
+              note: severalSamples ? intl.formatMessage(messages.stepListenNote) : null,
+            },
+            {
+              icon: TaskAlt,
+              title: intl.formatMessage(messages.stepChoose),
+              note: intl.formatMessage(withPrayers ? messages.stepChooseNoteWithPrayers : messages.stepChooseNote),
+            },
+            ...(severalSamples ? [{
+              icon: CallSplit,
+              title: intl.formatMessage(messages.stepEach),
+              note: intl.formatMessage(messages.stepEachNote),
+            }] : []),
+          ].map((step) => (
+            <li key={step.title} className="recording-voices__step">
+              <span className="recording-voices__step-icon" aria-hidden="true"><Icon src={step.icon} /></span>
+              <span className="recording-voices__step-text">
+                <span className="recording-voices__step-title">{step.title}</span>
+                {step.note && <span className="recording-voices__step-note">{step.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
       </div>
 
       {/* One player for every sample, so only one plays at a time. */}

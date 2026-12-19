@@ -18,6 +18,8 @@ interface SampleMarksProps {
   over: boolean;
   current: number;
   onPlay: (index: number) => void;
+  /** The hint to listen to the other samples, while it shows: over mark 2, and the other marks pulse. */
+  others?: { text: string; leaving: boolean } | null;
 }
 
 /**
@@ -26,7 +28,7 @@ interface SampleMarksProps {
  * is measured, so this holds on a phone too. Without the places (no timeline yet), the marks are a row.
  */
 const SampleMarks = ({
-  voice, count, places, over, current, onPlay,
+  voice, count, places, over, current, onPlay, others = null,
 }: SampleMarksProps) => {
   const intl = useIntl();
   const box = useRef<HTMLDivElement>(null);
@@ -47,11 +49,26 @@ const SampleMarks = ({
     return () => observer.disconnect();
   }, []);
 
+  let markClass = (index: number) => `recording-voices__pin${index === current ? ' recording-voices__pin--current' : ''}`;
+  if (others && !others.leaving) {
+    const plain = markClass;
+    markClass = (index) => `${plain(index)}${index === current ? '' : ' recording-voices__pin--beckon'}`;
+  }
+  // Repeats what the marks' names say to screen readers, so they don't hear it twice.
+  const nudge = (end: boolean) => others && (
+    <span
+      className={`recording-voices__nudge${end ? ' recording-voices__nudge--end' : ''}${others.leaving ? ' recording-voices__nudge--leaving' : ''}`}
+      aria-hidden="true"
+    >
+      {others.text}
+    </span>
+  );
+
   const mark = (index: number) => (
     <button
       key={index}
       type="button"
-      className={`recording-voices__pin${index === current ? ' recording-voices__pin--current' : ''}`}
+      className={markClass(index)}
       aria-label={places
         ? intl.formatMessage(messages.playSampleFrom, { number: index + 1, voice, time: clock(places[index].start) })
         : intl.formatMessage(messages.playSample, { number: index + 1, voice })}
@@ -88,10 +105,16 @@ const SampleMarks = ({
           return (
             <div key={group[0]} className={`recording-voices__pin-group${edge}`} style={{ left: `${left * 100}%` }}>
               {group.map(mark)}
+              {group.includes(1) && nudge(left > 0.6)}
             </div>
           );
         })
-        : Array.from({ length: count }, (_, index) => mark(index))}
+        : (
+          <>
+            {Array.from({ length: count }, (_, index) => mark(index))}
+            {nudge(false)}
+          </>
+        )}
     </div>
   );
 };

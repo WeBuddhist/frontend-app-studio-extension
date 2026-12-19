@@ -6,10 +6,40 @@ const messages = defineMessages({
     defaultMessage: 'Who is speaking?',
     description: 'Title of the screen where the author tags each voice.',
   },
-  intro: {
-    id: 'studio-extension.courseFromRecording.tagVoices.intro',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. Only the teacher is written down.',
-    description: 'Explains the tag voices screen.',
+  stepListen: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepListen',
+    defaultMessage: '{count, plural, one {Listen to the voice} other {Listen to the # voices}}',
+    description: 'First of the short steps under the title: the voices the service found.',
+  },
+  stepListenNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepListenNote',
+    defaultMessage: 'Numbers on its line play samples',
+    description: 'Under the first step, when voices have more than one sample: the numbered marks on their lanes.',
+  },
+  stepChoose: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChoose',
+    defaultMessage: 'Choose who each one is',
+    description: 'Second of the short steps under the title.',
+  },
+  stepChooseNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChooseNote',
+    defaultMessage: 'Only the teacher is written down',
+    description: 'Under the second step: what is transcribed.',
+  },
+  stepChooseNoteWithPrayers: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChooseNoteWithPrayers',
+    defaultMessage: 'The teacher and the chanting are written down',
+    description: 'Under the second step when the author uploaded prayer texts: the chanting is transcribed too, to match it to them.',
+  },
+  stepEach: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepEach',
+    defaultMessage: 'Samples sound different?',
+    description: 'Third of the short steps under the title, when voices have more than one sample.',
+  },
+  stepEachNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepEachNote',
+    defaultMessage: 'Then tag each sample',
+    description: 'Under the third step: the voice can be tagged sample by sample ("Tag each sample", under its answers).',
   },
   voiceName: {
     id: 'studio-extension.courseFromRecording.tagVoices.voiceName',
@@ -45,6 +75,11 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.tagVoices.sampleAt',
     defaultMessage: 'Sample {number}, at {time}',
     description: 'Tooltip of a sample’s numbered mark on a voice’s lane: where in the recording it was cut from.',
+  },
+  otherSamples: {
+    id: 'studio-extension.courseFromRecording.tagVoices.otherSamples',
+    defaultMessage: '{count, plural, one {Listen to sample {samples} too} other {Listen to samples {samples} too}}',
+    description: 'Hint over a voice’s other sample marks when its first sample starts, the first few times: "Listen to samples 2 and 3 too".',
   },
   playSampleFrom: {
     id: 'studio-extension.courseFromRecording.tagVoices.playSampleFrom',
@@ -130,11 +165,6 @@ const messages = defineMessages({
     id: 'studio-extension.courseFromRecording.tagVoices.errorUntaggedSample',
     defaultMessage: 'Say who this sample is.',
     description: 'Read out by screen readers for one sample that has no tag yet.',
-  },
-  introWithPrayers: {
-    id: 'studio-extension.courseFromRecording.tagVoices.introWithPrayers',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. The teacher is written down, and the chanting too, to match it to your prayer texts.',
-    description: 'Introduction of the tag voices screen when the author uploaded prayer texts.',
   },
   prayersNote: {
     id: 'studio-extension.courseFromRecording.tagVoices.prayersNote',

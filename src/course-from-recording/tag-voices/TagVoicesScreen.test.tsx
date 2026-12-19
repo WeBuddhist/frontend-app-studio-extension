@@ -9,7 +9,7 @@ import * as api from '../data/api';
 import { HOLD_MS } from './HoldButton';
 import TagVoicesScreen from './TagVoicesScreen';
 import messages from './messages';
-import { HINT_LEAVE_MS, HINT_MS, HINT_TIMES } from './useHoldHint';
+import { HINT_LEAVE_MS, HOLD_HINT, SAMPLES_HINT } from './useHint';
 
 jest.mock('../data/api', () => ({
   ...jest.requireActual('../data/api'),
@@ -85,7 +85,7 @@ beforeEach(() => {
 it('lists every voice with a play button, how long it speaks, and a choice of who it is', () => {
   renderScreen();
 
-  expect(screen.getByText(/^We found 2 voices\./)).not.toBeNull();
+  expect(screen.getByText('Listen to the 2 voices')).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Play a sample of Voice 1' })).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Play a sample of Voice 2' })).not.toBeNull();
   expect(screen.getByText(/95 min/)).not.toBeNull();
@@ -95,6 +95,24 @@ it('lists every voice with a play button, how long it speaks, and a choice of wh
   // Every answer is in view, and none is given yet.
   expect(within(who('Voice 1')).getAllByRole('radio').map((radio) => (radio as HTMLInputElement).checked))
     .toEqual([false, false, false, false]);
+});
+
+it('says what to do in a few steps, and that samples can be tagged one by one only where there are several', () => {
+  renderScreen();
+  expect(screen.getByText(text(messages.stepChoose))).not.toBeNull();
+  expect(screen.getByText(text(messages.stepChooseNote))).not.toBeNull();
+  expect(screen.getByText(text(messages.stepEach))).not.toBeNull();
+  expect(screen.getByText(text(messages.stepListenNote))).not.toBeNull();
+});
+
+it('leaves out the steps about samples when every voice has just one', () => {
+  renderScreen({
+    ...job,
+    speakerGroups: job.speakerGroups.map((voice) => ({ ...voice, samples: voice.samples.slice(0, 1) })),
+  } as api.Job);
+  expect(screen.getByText('Listen to the 2 voices')).not.toBeNull();
+  expect(screen.queryByText(text(messages.stepEach))).toBeNull();
+  expect(screen.queryByText(text(messages.stepListenNote))).toBeNull();
 });
 
 it('shows short voices in seconds', () => {
@@ -374,7 +392,8 @@ describe('with prayer texts', () => {
 
   it('says the chanting is written down too', () => {
     renderScreen(withPrayers);
-    expect(screen.getByText(/The teacher is written down, and the chanting too/)).not.toBeNull();
+    expect(screen.getByText(text(messages.stepChooseNoteWithPrayers))).not.toBeNull();
+    expect(screen.queryByText(text(messages.stepChooseNote))).toBeNull();
   });
 
   it('names the prayers under the voice tagged as chanting, and counts its time', async () => {
@@ -500,6 +519,8 @@ describe('the hint to hold a play button for 2×', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     window.localStorage.clear();
+    // Voice 1 has two samples: the hint about them would come first. It has done its job here.
+    window.localStorage.setItem(SAMPLES_HINT.store, JSON.stringify({ shown: 0, learned: true }));
   });
   afterEach(() => { jest.useRealTimers(); });
 
@@ -518,7 +539,7 @@ describe('the hint to hold a play button for 2×', () => {
     await tap(voice1());
     expect(within(voice1().parentElement as HTMLElement).getByText(text(messages.holdForSpeed))).not.toBeNull();
 
-    await wait(HINT_MS + HINT_LEAVE_MS);
+    await wait(HOLD_HINT.ms + HINT_LEAVE_MS);
     expect(hint()).toBeNull();
   });
 
@@ -532,7 +553,7 @@ describe('the hint to hold a play button for 2×', () => {
 
   it('comes only the first few times', async () => {
     renderScreen();
-    for (let time = 0; time < HINT_TIMES; time += 1) {
+    for (let time = 0; time < HOLD_HINT.times; time += 1) {
       await tap(voice1()); // eslint-disable-line no-await-in-loop
       expect(hint()).not.toBeNull();
       await tap(voice1()); // eslint-disable-line no-await-in-loop
@@ -593,5 +614,68 @@ describe('where the samples come from', () => {
     const link = within(row('Voice 1')).getByRole('button', { name: text(messages.tagEachSample) });
     // eslint-disable-next-line no-bitwise
     expect(who('Voice 1').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('the hint to listen to a voice’s other samples', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    window.localStorage.clear();
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  const threeSamples = {
+    ...job,
+    speakerGroups: [
+      { group: '1', minutes: 95.4, samples: ['https://s3.example/1-a.mp3', 'https://s3.example/1-b.mp3', 'https://s3.example/1-c.mp3'] },
+      job.speakerGroups[1],
+    ],
+  } as api.Job;
+  const others = () => screen.queryByText('Listen to samples 2 and 3 too');
+  const play = (voice: string) => screen.getByRole('button', { name: new RegExp(`^(Play a sample of|Pause) ${voice}$`) });
+  const tap = async (button: HTMLElement) => {
+    fireEvent.click(button);
+    await act(async () => {});
+  };
+  const wait = async (ms: number) => { await act(async () => { jest.advanceTimersByTime(ms); }); };
+
+  it('points to them when the first sample starts, before the hint to hold for 2×', async () => {
+    renderScreen(threeSamples);
+    await tap(play('Voice 1'));
+    expect(others()).not.toBeNull();
+    expect(screen.queryByText(text(messages.holdForSpeed))).toBeNull();
+
+    await wait(SAMPLES_HINT.ms + HINT_LEAVE_MS);
+    expect(others()).toBeNull();
+  });
+
+  it('never comes again once another sample has been played', async () => {
+    renderScreen(threeSamples);
+    await tap(play('Voice 1'));
+    await tap(screen.getByRole('button', { name: /^Play sample 2 of Voice 1/ }));
+    await wait(HINT_LEAVE_MS);
+    expect(others()).toBeNull();
+
+    await tap(screen.getByRole('button', { name: /^Play sample 1 of Voice 1/ }));
+    expect(others()).toBeNull();
+  });
+
+  it('comes only the first few times', async () => {
+    renderScreen(threeSamples);
+    for (let time = 0; time < SAMPLES_HINT.times; time += 1) {
+      await tap(play('Voice 1')); // eslint-disable-line no-await-in-loop
+      expect(others()).not.toBeNull();
+      await tap(play('Voice 1')); // eslint-disable-line no-await-in-loop
+      await wait(HINT_LEAVE_MS); // eslint-disable-line no-await-in-loop
+    }
+    await tap(play('Voice 1'));
+    expect(others()).toBeNull();
+  });
+
+  it('leaves a voice with one sample to the hint to hold for 2×', async () => {
+    renderScreen(threeSamples);
+    await tap(play('Voice 2'));
+    expect(screen.queryByText(/^Listen to sample/)).toBeNull();
+    expect(screen.getByText(text(messages.holdForSpeed))).not.toBeNull();
   });
 });
