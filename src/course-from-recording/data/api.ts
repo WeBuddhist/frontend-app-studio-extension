@@ -312,9 +312,17 @@ export async function startJob(jobId: string): Promise<Job> {
 
 export type SpeakerLabel = 'teacher' | 'translator' | 'chanting' | 'other';
 
-/** Save the author's tag for every voice; Studio puts the job back on the queue. */
-export async function tagVoices(jobId: string, labels: Record<string, SpeakerLabel>): Promise<Job> {
-  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/speakers/`, { labels });
+/**
+ * Save the author's tag for every voice; Studio puts the job back on the queue. ``sampleLabels`` has a tag for each
+ * sample of the voices whose samples the author tagged one by one; ``labels`` still has one tag for every voice.
+ */
+export async function tagVoices(
+  jobId: string,
+  labels: Record<string, SpeakerLabel>,
+  sampleLabels: Record<string, SpeakerLabel[]> = {},
+): Promise<Job> {
+  const body = Object.keys(sampleLabels).length ? { labels, sample_labels: sampleLabels } : { labels };
+  const { data } = await getAuthenticatedHttpClient().post(`${getApiBaseUrl()}/jobs/${jobId}/speakers/`, body);
   return camelCaseObject(data.job);
 }
 

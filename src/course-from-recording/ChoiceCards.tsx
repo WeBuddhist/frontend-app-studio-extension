@@ -26,6 +26,8 @@ interface ChoiceCardsProps<Value extends string> {
   note?: string;
   /** Short answers side by side, each as wide as it needs. */
   inline?: boolean;
+  /** With inline: lower cards, for a line that has other things on it. */
+  compact?: boolean;
 }
 
 /**
@@ -34,14 +36,14 @@ interface ChoiceCardsProps<Value extends string> {
  */
 const ChoiceCards = <Value extends string>({
   name, legend = undefined, labelledBy = undefined, choices, value, onChange, disabled = false, error = null,
-  note = undefined, inline = false,
+  note = undefined, inline = false, compact = false,
 }: ChoiceCardsProps<Value>) => {
   const errorId = `${name}-error`;
   const noteId = `${name}-note`;
   const describedBy = [note && noteId, error && errorId].filter(Boolean).join(' ') || undefined;
   return (
     <fieldset
-      className={`recording-choice${inline ? ' recording-choice--inline' : ''}`}
+      className={`recording-choice${inline ? ' recording-choice--inline' : ''}${compact ? ' recording-choice--compact' : ''}`}
       disabled={disabled}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}

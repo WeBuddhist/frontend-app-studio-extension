@@ -6,10 +6,40 @@ const messages = defineMessages({
     defaultMessage: 'Who is speaking?',
     description: 'Title of the screen where the author tags each voice.',
   },
-  intro: {
-    id: 'studio-extension.courseFromRecording.tagVoices.intro',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. Only the teacher is written down.',
-    description: 'Explains the tag voices screen.',
+  stepListen: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepListen',
+    defaultMessage: '{count, plural, one {Listen to the voice} other {Listen to the # voices}}',
+    description: 'First of the short steps under the title: the voices the service found.',
+  },
+  stepListenNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepListenNote',
+    defaultMessage: 'Numbers on its line play samples',
+    description: 'Under the first step, when voices have more than one sample: the numbered marks on their lanes.',
+  },
+  stepChoose: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChoose',
+    defaultMessage: 'Choose who each one is',
+    description: 'Second of the short steps under the title.',
+  },
+  stepChooseNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChooseNote',
+    defaultMessage: 'Only the teacher is written down',
+    description: 'Under the second step: what is transcribed.',
+  },
+  stepChooseNoteWithPrayers: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepChooseNoteWithPrayers',
+    defaultMessage: 'The teacher and the chanting are written down',
+    description: 'Under the second step when the author uploaded prayer texts: the chanting is transcribed too, to match it to them.',
+  },
+  stepEach: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepEach',
+    defaultMessage: 'Samples sound different?',
+    description: 'Third of the short steps under the title, when voices have more than one sample.',
+  },
+  stepEachNote: {
+    id: 'studio-extension.courseFromRecording.tagVoices.stepEachNote',
+    defaultMessage: 'Then tag each sample',
+    description: 'Under the third step: the voice can be tagged sample by sample ("Tag each sample", under its answers).',
   },
   voiceName: {
     id: 'studio-extension.courseFromRecording.tagVoices.voiceName',
@@ -41,15 +71,50 @@ const messages = defineMessages({
     defaultMessage: 'Samples of {voice}',
     description: 'Accessible name of the numbered buttons that play a voice’s samples.',
   },
-  samples: {
-    id: 'studio-extension.courseFromRecording.tagVoices.samples',
-    defaultMessage: 'Sample',
-    description: 'Before the numbered buttons that play a voice’s samples: "Sample 1 2 3".',
+  sampleAt: {
+    id: 'studio-extension.courseFromRecording.tagVoices.sampleAt',
+    defaultMessage: 'Sample {number}, at {time}',
+    description: 'Tooltip of a sample’s numbered mark on a voice’s lane: where in the recording it was cut from.',
+  },
+  otherSamples: {
+    id: 'studio-extension.courseFromRecording.tagVoices.otherSamples',
+    defaultMessage: '{count, plural, one {Listen to sample {samples} too} other {Listen to samples {samples} too}}',
+    description: 'Hint over a voice’s other sample marks when its first sample starts, the first few times: "Listen to samples 2 and 3 too".',
+  },
+  playSampleFrom: {
+    id: 'studio-extension.courseFromRecording.tagVoices.playSampleFrom',
+    defaultMessage: 'Play sample {number} of {voice}, from {time}',
+    description: 'Accessible name of a sample’s numbered mark on a voice’s lane: it plays the sample cut from that time.',
   },
   playSample: {
     id: 'studio-extension.courseFromRecording.tagVoices.playSample',
     defaultMessage: 'Play sample {number} of {voice}',
     description: 'Accessible name of the button that plays one of a voice’s samples.',
+  },
+  holdForSpeed: {
+    id: 'studio-extension.courseFromRecording.tagVoices.holdForSpeed',
+    defaultMessage: 'Hold for 2× speed',
+    description: 'Tooltip of the play buttons, read out by screen readers, and the hint that shows over a play button for a few seconds the first times a sample plays: holding the button down plays twice as fast.',
+  },
+  doubleSpeed: {
+    id: 'studio-extension.courseFromRecording.tagVoices.doubleSpeed',
+    defaultMessage: '2×',
+    description: 'On a play button while it is held down and the sample plays twice as fast.',
+  },
+  pauseSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.pauseSample',
+    defaultMessage: 'Pause sample {number} of {voice}',
+    description: 'Accessible name of a sample’s play button while the sample plays, when each sample is tagged.',
+  },
+  sampleNumber: {
+    id: 'studio-extension.courseFromRecording.tagVoices.sampleNumber',
+    defaultMessage: 'Sample {number}',
+    description: 'On the play button of one sample, when the author tags each sample.',
+  },
+  eachSampleHelp: {
+    id: 'studio-extension.courseFromRecording.tagVoices.eachSampleHelp',
+    defaultMessage: 'Listen to each sample and say who it is. The rest of {voice} goes with the sample it sounds most like.',
+    description: 'Over the samples of a voice the author tags sample by sample.',
   },
   whoIsThisVoice: {
     id: 'studio-extension.courseFromRecording.tagVoices.whoIsThisVoice',
@@ -71,10 +136,35 @@ const messages = defineMessages({
     defaultMessage: '{time}, left out',
     description: 'Under a voice’s name once it is tagged: how long it speaks, and that it is not transcribed.',
   },
-  introWithPrayers: {
-    id: 'studio-extension.courseFromRecording.tagVoices.introWithPrayers',
-    defaultMessage: 'We found {count, plural, one {# voice} other {# voices}}. Listen to each one and say who it is. The teacher is written down, and the chanting too, to match it to your prayer texts.',
-    description: 'Introduction of the tag voices screen when the author uploaded prayer texts.',
+  timePartlyWritten: {
+    id: 'studio-extension.courseFromRecording.tagVoices.timePartlyWritten',
+    defaultMessage: '{time}, partly written down',
+    description: 'Under a voice’s name when some of its samples are tagged to be transcribed and some are not.',
+  },
+  tagEachSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.tagEachSample',
+    defaultMessage: 'Tag each sample',
+    description: 'Button under a voice’s samples, for when they don’t all sound alike: answer for each sample on its own.',
+  },
+  oneAnswer: {
+    id: 'studio-extension.courseFromRecording.tagVoices.oneAnswer',
+    defaultMessage: 'One answer for all',
+    description: 'Button that goes back from tagging each sample to one answer for the whole voice.',
+  },
+  whoIsSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.whoIsSample',
+    defaultMessage: 'Who is sample {number} of {voice}?',
+    description: 'Accessible name of the tag choices of one sample, when the author tags each sample.',
+  },
+  errorUntaggedSamples: {
+    id: 'studio-extension.courseFromRecording.tagVoices.errorUntaggedSamples',
+    defaultMessage: 'Say who each sample is.',
+    description: 'Error under a voice whose samples are tagged one by one, when one has no tag.',
+  },
+  errorUntaggedSample: {
+    id: 'studio-extension.courseFromRecording.tagVoices.errorUntaggedSample',
+    defaultMessage: 'Say who this sample is.',
+    description: 'Read out by screen readers for one sample that has no tag yet.',
   },
   prayersNote: {
     id: 'studio-extension.courseFromRecording.tagVoices.prayersNote',
