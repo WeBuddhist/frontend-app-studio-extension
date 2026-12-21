@@ -60,6 +60,11 @@ interface TagVoicesScreenProps {
   onTagged: (job: Job) => void;
   /** The sample links expire after an hour; called to fetch fresh ones when a sample won't play. */
   onSamplesExpired: () => void;
+  /**
+   * Lets the author tag a voice sample by sample. Off until Studio keeps those tags and the service sorts the
+   * recording by them: until then only one tag per voice is used, so the page would promise what does not happen.
+   */
+  tagEachSample?: boolean;
 }
 
 /**
@@ -68,7 +73,9 @@ interface TagVoicesScreenProps {
  * teacher is transcribed (and the chanting, with prayer texts to match it to). When a voice's samples
  * don't all sound alike, the author can tag each sample instead.
  */
-const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenProps) => {
+const TagVoicesScreen = ({
+  job, onTagged, onSamplesExpired, tagEachSample = false,
+}: TagVoicesScreenProps) => {
   const intl = useIntl();
   const player = useSamplePlayer(onSamplesExpired);
   // The first few times a sample starts, a hint over its play button says it can be held down for 2× speed.
@@ -233,6 +240,8 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
     // about holding for 2× (only one hint at a time). Any other: the author has found the other samples.
     const startSample = (number: number, holdHintAt: string | null) => {
       playSample(number);
+      // Another voice's hint is about a sample that has just stopped.
+      if (samplesHint.at && samplesHint.at !== group) { samplesHint.hide(); }
       if (number > 0) { samplesHint.learned(); }
       const toOthers = number === 0 && samples.length > 1 && samplesHint.show(group);
       if (!toOthers && holdHintAt) { holdHint.show(holdHintAt); }
@@ -353,7 +362,7 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
             </>
           )}
           {/* Under the answers it changes: one answer for the voice, or one for each sample. */}
-          {samples.length > 1 && (
+          {tagEachSample && samples.length > 1 && (
             <Button
               type="button"
               variant="link"
@@ -387,7 +396,7 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
               title: intl.formatMessage(messages.stepChoose),
               note: intl.formatMessage(withPrayers ? messages.stepChooseNoteWithPrayers : messages.stepChooseNote),
             },
-            ...(severalSamples ? [{
+            ...(tagEachSample && severalSamples ? [{
               icon: CallSplit,
               title: intl.formatMessage(messages.stepEach),
               note: intl.formatMessage(messages.stepEachNote),

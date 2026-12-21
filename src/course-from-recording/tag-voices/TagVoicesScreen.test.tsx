@@ -48,13 +48,22 @@ const FILES: Record<string, unknown> = { [TIMELINE_URL]: TIMELINE, [WAVEFORM_URL
 
 const text = (message: { defaultMessage?: string }) => message.defaultMessage as string;
 
-const renderScreen = (value: api.Job = job) => {
+/** Tagging sample by sample switched on. */
+const EACH = { tagEachSample: true };
+
+// Without EACH the prop is left out, as the page leaves it out.
+const renderScreen = (value: api.Job = job, { tagEachSample }: { tagEachSample?: boolean } = {}) => {
   const onTagged = jest.fn();
   const onSamplesExpired = jest.fn();
   render(
     <IntlProvider locale="en">
       <QueryClientProvider client={new QueryClient()}>
-        <TagVoicesScreen job={value} onTagged={onTagged} onSamplesExpired={onSamplesExpired} />
+        <TagVoicesScreen
+          job={value}
+          onTagged={onTagged}
+          onSamplesExpired={onSamplesExpired}
+          tagEachSample={tagEachSample}
+        />
       </QueryClientProvider>
     </IntlProvider>,
   );
@@ -98,10 +107,18 @@ it('lists every voice with a play button, how long it speaks, and a choice of wh
 });
 
 it('says what to do in a few steps, and that samples can be tagged one by one only where there are several', () => {
-  renderScreen();
+  renderScreen(job, EACH);
   expect(screen.getByText(text(messages.stepChoose))).not.toBeNull();
   expect(screen.getByText(text(messages.stepChooseNote))).not.toBeNull();
   expect(screen.getByText(text(messages.stepEach))).not.toBeNull();
+  expect(screen.getByText(text(messages.stepListenNote))).not.toBeNull();
+});
+
+// Studio keeps one tag per voice, so tagging sample by sample is offered only when it is switched on.
+it('offers no tagging sample by sample unless it is switched on', () => {
+  renderScreen();
+  expect(screen.queryByRole('button', { name: text(messages.tagEachSample) })).toBeNull();
+  expect(screen.queryByText(text(messages.stepEach))).toBeNull();
   expect(screen.getByText(text(messages.stepListenNote))).not.toBeNull();
 });
 
@@ -109,7 +126,7 @@ it('leaves out the steps about samples when every voice has just one', () => {
   renderScreen({
     ...job,
     speakerGroups: job.speakerGroups.map((voice) => ({ ...voice, samples: voice.samples.slice(0, 1) })),
-  } as api.Job);
+  } as api.Job, EACH);
   expect(screen.getByText('Listen to the 2 voices')).not.toBeNull();
   expect(screen.queryByText(text(messages.stepEach))).toBeNull();
   expect(screen.queryByText(text(messages.stepListenNote))).toBeNull();
@@ -299,7 +316,7 @@ describe('a voice whose samples don’t sound alike', () => {
   it('is tagged sample by sample, and keeps one tag for the voice too', async () => {
     const user = userEvent.setup();
     mockedApi.tagVoices.mockResolvedValue({ ...job, status: 'queued' } as api.Job);
-    renderScreen();
+    renderScreen(job, EACH);
 
     // Voice 2 has one sample: nothing to tag apart.
     expect(within(voiceItem('Voice 2')).queryByRole('button', { name: text(messages.tagEachSample) })).toBeNull();
@@ -325,7 +342,7 @@ describe('a voice whose samples don’t sound alike', () => {
 
   it('starts from the voice’s answer, and goes back to the one most of its samples have', async () => {
     const user = userEvent.setup();
-    renderScreen();
+    renderScreen(job, EACH);
 
     await tag(user, 'Voice 1', 'Translator');
     await tagEach(user);
@@ -339,7 +356,7 @@ describe('a voice whose samples don’t sound alike', () => {
 
   it('plays each sample from its own line, and pauses it there', async () => {
     const user = userEvent.setup();
-    renderScreen();
+    renderScreen(job, EACH);
     const src = () => document.querySelector('audio')?.getAttribute('src');
 
     await tagEach(user);
@@ -499,7 +516,7 @@ describe('holding a play button down', () => {
   });
 
   it('plays a sample twice as fast from its own line too', async () => {
-    renderScreen();
+    renderScreen(job, EACH);
     fireEvent.click(screen.getAllByRole('button', { name: text(messages.tagEachSample) })[0]);
     const pill = screen.getByRole('button', { name: 'Play sample 2 of Voice 1' });
 
@@ -576,7 +593,7 @@ describe('the hint to hold a play button for 2×', () => {
   });
 
   it('shows over a sample’s own play button too', async () => {
-    renderScreen();
+    renderScreen(job, EACH);
     fireEvent.click(screen.getAllByRole('button', { name: text(messages.tagEachSample) })[0]);
 
     await tap(screen.getByRole('button', { name: 'Play sample 2 of Voice 1' }));
@@ -610,7 +627,7 @@ describe('where the samples come from', () => {
   });
 
   it('offers to tag each sample under the answers it changes', () => {
-    renderScreen();
+    renderScreen(job, EACH);
     const link = within(row('Voice 1')).getByRole('button', { name: text(messages.tagEachSample) });
     // eslint-disable-next-line no-bitwise
     expect(who('Voice 1').compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -647,6 +664,17 @@ describe('the hint to listen to a voice’s other samples', () => {
 
     await wait(SAMPLES_HINT.ms + HINT_LEAVE_MS);
     expect(others()).toBeNull();
+  });
+
+  it('goes when another voice starts', async () => {
+    renderScreen(threeSamples);
+    await tap(play('Voice 1'));
+    expect(others()).not.toBeNull();
+
+    await tap(play('Voice 2'));
+    await wait(HINT_LEAVE_MS);
+    expect(others()).toBeNull();
+    expect(document.querySelector('.recording-voices__pin--beckon')).toBeNull();
   });
 
   it('never comes again once another sample has been played', async () => {
