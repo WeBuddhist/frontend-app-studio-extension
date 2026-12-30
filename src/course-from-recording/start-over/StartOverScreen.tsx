@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
 import { Alert, Button, Icon } from '@openedx/paragon';
 import {
-  AudioFile, CheckCircle, DeleteOutline, Info, RestartAlt, Upload, WarningFilled,
+  AudioFile, DeleteOutline, Info, RestartAlt, Upload, WarningFilled,
 } from '@openedx/paragon/icons';
 
+import ChoiceCards from '../ChoiceCards';
 import { apiErrorMessage, startOver } from '../data/api';
 import type { Job } from '../data/api';
 import { RUNNING_STATUSES } from '../steps';
@@ -104,47 +105,16 @@ const StartOverScreen = ({
         </p>
       )}
 
-      {/* Two cards; each is a radio button, so the keyboard and screen readers work as usual. */}
-      <fieldset className="recording-start-over__choice" disabled={deleting}>
-        <legend className="recording-start-over__choice-label">{intl.formatMessage(messages.choiceLabel)}</legend>
-        <div className="recording-start-over__cards">
-          {CHOICES.map(({
-            value, icon, label, help,
-          }) => {
-            const id = `recording-start-over-${value}`;
-            const selected = choice === value;
-            return (
-              <label
-                key={value}
-                htmlFor={id}
-                className={`recording-start-over__card${selected ? ' recording-start-over__card--selected' : ''}`}
-              >
-                <input
-                  id={id}
-                  type="radio"
-                  name="recording-start-over-choice"
-                  value={value}
-                  checked={selected}
-                  onChange={() => setChoice(value)}
-                  aria-labelledby={`${id}-label`}
-                  aria-describedby={`${id}-help`}
-                  className="recording-start-over__card-input sr-only"
-                />
-                <span className="recording-start-over__card-icon"><Icon src={icon} /></span>
-                <span className="recording-start-over__card-text">
-                  <span id={`${id}-label`} className="recording-start-over__card-title">
-                    {intl.formatMessage(label)}
-                  </span>
-                  <span id={`${id}-help`} className="recording-start-over__card-help">
-                    {intl.formatMessage(help)}
-                  </span>
-                </span>
-                <Icon src={CheckCircle} className="recording-start-over__card-check" />
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
+      <ChoiceCards<RecordingChoice>
+        name="recording-start-over"
+        legend={intl.formatMessage(messages.choiceLabel)}
+        choices={CHOICES.map(({ label, help, ...rest }) => ({
+          ...rest, label: intl.formatMessage(label), help: intl.formatMessage(help),
+        }))}
+        value={choice}
+        onChange={setChoice}
+        disabled={deleting}
+      />
 
       {error && <Alert variant="danger" className="recording-start-over__alert">{error}</Alert>}
 

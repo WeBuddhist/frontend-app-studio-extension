@@ -1,101 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { useIntl } from '@edx/frontend-platform/i18n';
+import { Alert, Button, Icon } from '@openedx/paragon';
 import {
-  Alert, Button, Dropdown, Icon,
-} from '@openedx/paragon';
-import { Check, Pause, PlayArrow } from '@openedx/paragon/icons';
+  CallSplit, Error as ErrorIcon, Headphones, Pause, PlayArrow, TaskAlt,
+} from '@openedx/paragon/icons';
 
+import ChoiceCards from '../ChoiceCards';
 import { apiErrorMessage, tagVoices } from '../data/api';
 import { clock } from '../data/format';
 import useServiceFile from '../data/useServiceFile';
-import type { Job, SpeakerLabel } from '../data/api';
+import type { Job, SpeakerGroup, SpeakerLabel } from '../data/api';
+import { lanesOf, lengthOf, marksFor } from './lanes';
+import type { Turn, Waveform } from './lanes';
+import HoldButton from './HoldButton';
 import messages from './messages';
+import SampleAnswers, { sampleName } from './SampleAnswers';
+import SampleMarks from './SampleMarks';
+import sampleSpans from './samples';
+import useHint, { HOLD_HINT, SAMPLES_HINT } from './useHint';
+import useSamplePlayer from './useSamplePlayer';
+import VoiceLane from './VoiceLane';
 
-// Each choice says what happens to that voice, so the author knows what the choice means.
-type Message = typeof messages.labelTeacher;
-
-const LABELS: { value: SpeakerLabel; message: Message; outcome: Message }[] = [
-  { value: 'teacher', message: messages.labelTeacher, outcome: messages.writtenDown },
-  { value: 'translator', message: messages.labelTranslator, outcome: messages.notWrittenDown },
-  { value: 'chanting', message: messages.labelChanting, outcome: messages.notWrittenDown },
-  { value: 'other', message: messages.labelOther, outcome: messages.notWrittenDown },
+const LABELS: { value: SpeakerLabel; message: typeof messages.labelTeacher }[] = [
+  { value: 'teacher', message: messages.labelTeacher },
+  { value: 'translator', message: messages.labelTranslator },
+  { value: 'chanting', message: messages.labelChanting },
+  { value: 'other', message: messages.labelOther },
 ];
 
-// A timeline block shows its voice's name only if it is at least this share of the recording.
-const LABEL_MIN_SHARE = 0.07;
+/** The voice's choices are radio buttons of this name; ChoiceCards gives each its id from it. */
+const choiceName = (group: string) => `recording-voice-${group}`;
 
-/** One turn of the service's timeline (1-voices/timeline.json): who speaks from when to when. */
-interface Turn {
-  start: number;
-  end: number;
-  group: string | null;
-}
+/** A voice's answer: one tag for all of it, or, when its samples don't all sound alike, a tag for each sample. */
+type Answer =
+  | { each: false; label?: SpeakerLabel }
+  | { each: true; tags: (SpeakerLabel | undefined)[] };
 
-/** The service's 1-voices/waveform.json: how loud the recording is, one value (0 to 1) per slice of time. */
-interface Waveform {
-  seconds_per_level: number;
-  levels: number[];
-}
+const NO_ANSWER: Answer = { each: false };
 
-// The waveform is drawn with this many bars across the whole recording; each bar is the average
-// loudness of its stretch of time, so the rise and fall of speech shows.
-const WAVE_BARS = 200;
-
-interface Bar {
-  at: number;
-  level: number;
-}
-
-const barsOf = ({ seconds_per_level: step, levels }: Waveform, total: number): Bar[] => (
-  Array.from({ length: WAVE_BARS }, (_, index) => {
-    const from = Math.floor((index * total) / WAVE_BARS / step);
-    const to = Math.max(from + 1, Math.floor(((index + 1) * total) / WAVE_BARS / step));
-    const slice = levels.slice(from, to);
-    const level = slice.length ? slice.reduce((sum, value) => sum + value, 0) / slice.length : 0;
-    return { at: ((index + 0.5) * total) / WAVE_BARS, level };
-  })
+/** A tag for each sample: the voice's one tag counts for all of them. */
+const tagsOf = (answer: Answer, count: number) => (
+  answer.each ? answer.tags : Array.from({ length: Math.max(1, count) }, () => answer.label)
 );
 
-/** One block's part of the waveform; silence still shows as a thin line. */
-const Wave = ({ bars }: { bars: Bar[] }) => (
-  <svg
-    className="recording-voices__wave"
-    viewBox={`0 0 ${bars.length} 100`}
-    preserveAspectRatio="none"
-    aria-hidden="true"
-    focusable="false"
-  >
-    {bars.map(({ at, level }, index) => {
-      const height = Math.max(4, level * 100);
-      return <rect key={at} x={index + 0.25} y={(100 - height) / 2} width={0.5} height={height} />;
-    })}
-  </svg>
-);
-
-// Time marks under the strip, where each part starts. Marks closer than this share of the strip to the
-// previous one are left out, so a long recording with many turns stays readable; the end always shows.
-const MARK_MIN_GAP = 0.08;
-
-const marksFor = (starts: number[], total: number) => starts.concat(total).reduce<number[]>((marks, at) => {
-  const previous = marks[marks.length - 1];
-  if (previous === undefined || (at - previous) / total >= MARK_MIN_GAP) {
-    return [...marks, at];
-  }
-  // Too close: the end of the recording wins over the mark before it (but never over 0:00).
-  return at === total && marks.length > 1 ? [...marks.slice(0, -1), at] : marks;
-}, []);
-
-/** Neighbouring turns of the same voice as one block, so the strip isn't cut into slivers. */
-const blocksOf = (timeline: Turn[]) => timeline.reduce<Turn[]>((blocks, turn) => {
-  const last = blocks[blocks.length - 1];
-  if (last && last.group === turn.group) {
-    last.end = turn.end;
-  } else {
-    blocks.push({ ...turn });
-  }
-  return blocks;
-}, []);
+/** The tag most samples have (the first one's in a tie): the voice's tag, for a Studio that takes one per voice. */
+const mainTag = (tags: (SpeakerLabel | undefined)[]) => {
+  const given = tags.filter((tag): tag is SpeakerLabel => !!tag);
+  const count = (tag: SpeakerLabel) => given.filter((other) => other === tag).length;
+  return given.reduce<SpeakerLabel | undefined>(
+    (best, tag) => (best && count(best) >= count(tag) ? best : tag),
+    undefined,
+  );
+};
 
 interface TagVoicesScreenProps {
   job: Job;
@@ -103,65 +60,73 @@ interface TagVoicesScreenProps {
   onTagged: (job: Job) => void;
   /** The sample links expire after an hour; called to fetch fresh ones when a sample won't play. */
   onSamplesExpired: () => void;
+  /**
+   * Lets the author tag a voice sample by sample. Off until Studio keeps those tags and the service sorts the
+   * recording by them: until then only one tag per voice is used, so the page would promise what does not happen.
+   */
+  tagEachSample?: boolean;
 }
 
 /**
  * Recordings with more than one speaker: the service has grouped the voices and the job waits here.
  * The author sees where each voice speaks, plays a few short samples, and says who it is; only the
- * teacher is transcribed.
+ * teacher is transcribed (and the chanting, with prayer texts to match it to). When a voice's samples
+ * don't all sound alike, the author can tag each sample instead.
  */
-const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenProps) => {
+const TagVoicesScreen = ({
+  job, onTagged, onSamplesExpired, tagEachSample = false,
+}: TagVoicesScreenProps) => {
   const intl = useIntl();
-  const player = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const [labels, setLabels] = useState<Record<string, SpeakerLabel>>({});
+  const player = useSamplePlayer(onSamplesExpired);
+  // The first few times a sample starts, a hint over its play button says it can be held down for 2× speed.
+  const holdHint = useHint(HOLD_HINT);
+  const holdText = intl.formatMessage(messages.holdForSpeed);
+  // When a voice's first sample starts, the first few times: a hint that it has other samples, over their marks.
+  const samplesHint = useHint(SAMPLES_HINT);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [untagged, setUntagged] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  // The voice whose row is hovered or focused: its parts of the strip stand out.
-  const [highlighted, setHighlighted] = useState<string | null>(null);
-
-  const timeline = useServiceFile<Turn[]>(job.id, 'timeline', job.downloads?.timeline);
-  // Recordings processed before the waveform was added have none: their strip is plain colour.
-  const waveform = useServiceFile<Waveform>(job.id, 'waveform', job.downloads?.waveform);
-
-  // Stop any sample when the screen goes away.
-  useEffect(() => () => player.current?.pause(), []);
-
-  const voiceIndex = Object.fromEntries(job.speakerGroups.map(({ group }, index) => [group, index]));
-  const voiceName = (group: string) => intl.formatMessage(messages.voiceName, { number: voiceIndex[group] + 1 });
-  const labelName = (label: SpeakerLabel) => intl.formatMessage(LABELS.find(({ value }) => value === label)!.message);
-
-  // Which of each voice's samples its play button plays; "Hear another" moves on to the next one.
+  // Which of each voice's samples its play button plays: the last one asked for.
   const [sampleIndex, setSampleIndex] = useState<Record<string, number>>({});
 
-  const play = (url: string) => {
-    const audio = player.current;
-    if (!audio) { return; }
-    audio.src = url;
-    audio.play().then(() => setPlaying(url)).catch(() => setPlaying(null));
-  };
+  const { data: timeline, isLoading: timelineLoading } = useServiceFile<Turn[]>(
+    job.id,
+    'timeline',
+    job.downloads?.timeline,
+  );
+  // Recordings processed before the waveform was added have none: their lanes are as high everywhere.
+  const { data: waveform, isLoading: waveformLoading } = useServiceFile<Waveform>(
+    job.id,
+    'waveform',
+    job.downloads?.waveform,
+  );
+  // Until both are there the lanes are empty, so nothing moves when they come.
+  const lanesLoading = timelineLoading || waveformLoading;
+  const lanes = useMemo(
+    () => (timeline?.length && !lanesLoading ? lanesOf(timeline, waveform) : null),
+    [timeline, waveform, lanesLoading],
+  );
+  const total = lengthOf(timeline ?? []);
+  // Where on its lane each voice's samples were cut from (the service cut them from this timeline, by the same rule).
+  const samplePlaces = useMemo(() => {
+    if (!lanes || !timeline || !total) { return {}; }
+    return Object.fromEntries(job.speakerGroups.map(({ group, samples }) => {
+      const spans = sampleSpans(timeline.filter((turn) => turn.group === group));
+      return [group, spans.length === samples.length
+        ? spans.map(([start, length]) => ({ at: (start + length / 2) / total, start }))
+        : null];
+    }));
+  }, [lanes, timeline, total, job.speakerGroups]);
 
-  const toggle = (url: string) => {
-    if (playing === url) {
-      player.current?.pause();
-      setPlaying(null);
-    } else {
-      play(url);
-    }
-  };
+  // Voices with more than one sample can be tagged sample by sample.
+  const severalSamples = job.speakerGroups.some(({ samples }) => samples.length > 1);
 
-  const hearAnother = (group: string, samples: string[]) => {
-    const next = ((sampleIndex[group] ?? 0) + 1) % samples.length;
-    setSampleIndex((current) => ({ ...current, [group]: next }));
-    play(samples[next]);
-  };
-
-  const choose = (group: string, label: SpeakerLabel | '') => {
-    setLabels(({ [group]: _previous, ...rest }) => (label ? { ...rest, [group]: label } : rest));
-    setUntagged((current) => current.filter((item) => item !== group));
-    setError('');
-  };
+  // With prayer texts the chanting is written down too, and matched to them.
+  const prayerNames = (job.prayerTexts ?? []).map((prayer) => prayer.name);
+  const withPrayers = prayerNames.length > 0;
+  const isWritten = (label: SpeakerLabel) => label === 'teacher' || (label === 'chanting' && withPrayers);
+  const choices = LABELS.map(({ value, message }) => ({ value, label: intl.formatMessage(message) }));
 
   // "25 s" for a short voice, "12 min" for a long one.
   const duration = (minutes: number) => (
@@ -169,207 +134,330 @@ const TagVoicesScreen = ({ job, onTagged, onSamplesExpired }: TagVoicesScreenPro
       ? intl.formatMessage(messages.durationSeconds, { seconds: Math.max(1, Math.round(minutes * 60)) })
       : intl.formatMessage(messages.durationMinutes, { minutes: Math.round(minutes) })
   );
+  const answerOf = (group: string) => answers[group] ?? NO_ANSWER;
+  const tagsFor = ({ group, samples }: SpeakerGroup) => tagsOf(answerOf(group), samples.length);
+  const allTags = job.speakerGroups.flatMap(tagsFor);
+  // A voice tagged sample by sample counts in parts, as its samples do.
+  const minutesOf = (label: SpeakerLabel) => job.speakerGroups.reduce((sum, voice) => {
+    const tags = tagsFor(voice);
+    return sum + (voice.minutes * tags.filter((tag) => tag === label).length) / tags.length;
+  }, 0);
+  const teacherMinutes = minutesOf('teacher');
+  const chantingMinutes = withPrayers ? minutesOf('chanting') : 0;
+  const missing = job.speakerGroups.filter((voice) => !tagsFor(voice).every(Boolean)).map(({ group }) => group);
+  const noChanting = withPrayers && !missing.length && !allTags.includes('chanting');
 
-  const teacherMinutes = job.speakerGroups
-    .filter(({ group }) => labels[group] === 'teacher')
-    .reduce((total, { minutes }) => total + minutes, 0);
+  const answered = (group: string, answer: (current: Answer) => Answer) => {
+    setAnswers((current) => ({ ...current, [group]: answer(current[group] ?? NO_ANSWER) }));
+    setUntagged((current) => current.filter((item) => item !== group));
+    setError('');
+  };
+  const chooseSample = (voice: SpeakerGroup, index: number, label: SpeakerLabel) => answered(voice.group, (current) => {
+    const tags = [...tagsOf(current, voice.samples.length)];
+    tags[index] = label;
+    return { each: true, tags };
+  });
+  const switchAnswer = (voice: SpeakerGroup) => {
+    const answer = answerOf(voice.group);
+    setAnswers((current) => ({
+      ...current,
+      [voice.group]: answer.each ? { each: false, label: mainTag(answer.tags) } : { each: true, tags: tagsFor(voice) },
+    }));
+  };
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const missing = job.speakerGroups.map(({ group }) => group).filter((group) => !labels[group]);
     setUntagged(missing);
-    if (missing.length) { return; }
-    if (!Object.values(labels).includes('teacher')) {
+    if (missing.length) {
+      // With many voices the one that was missed can be far from the button: go there.
+      const first = job.speakerGroups.find(({ group }) => group === missing[0]) as SpeakerGroup;
+      const answer = answerOf(first.group);
+      const name = answer.each
+        ? sampleName(choiceName(first.group), answer.tags.findIndex((tag) => !tag))
+        : choiceName(first.group);
+      const choice = document.getElementById(`${name}-${LABELS[0].value}`);
+      choice?.focus({ preventScroll: true });
+      choice?.scrollIntoView?.({ block: 'center' });
+      return;
+    }
+    if (!allTags.includes('teacher')) {
       setError(intl.formatMessage(messages.errorNoTeacher));
       return;
     }
     setSaving(true);
     setError('');
-    player.current?.pause();
+    player.pause();
+    const labels = Object.fromEntries(job.speakerGroups.map((voice) => [voice.group, mainTag(tagsFor(voice))]));
+    const sampleLabels = Object.fromEntries(
+      job.speakerGroups.filter(({ group }) => answerOf(group).each).map((voice) => [voice.group, tagsFor(voice)]),
+    );
     try {
-      onTagged(await tagVoices(job.id, labels));
+      onTagged(await tagVoices(
+        job.id,
+        labels as Record<string, SpeakerLabel>,
+        sampleLabels as Record<string, SpeakerLabel[]>,
+      ));
     } catch (saveError) {
       setError(apiErrorMessage(saveError, intl.formatMessage(messages.errorSave)));
       setSaving(false);
     }
   };
 
-  const blocks = timeline.data ? blocksOf(timeline.data) : [];
-  const total = blocks.length ? blocks[blocks.length - 1].end : 0;
-  const bars = waveform.data && total ? barsOf(waveform.data, total) : null;
+  const errorLine = (message: typeof messages.errorUntagged) => (
+    <p className="recording-voices__error" role="alert">
+      <Icon src={ErrorIcon} className="recording-voices__error-icon" />
+      {intl.formatMessage(message)}
+    </p>
+  );
+
+  const voiceRow = (speakers: SpeakerGroup, index: number) => {
+    const { group, minutes, samples } = speakers;
+    const voice = intl.formatMessage(messages.voiceName, { number: index + 1 });
+    const answer = answerOf(group);
+    const tags = tagsFor(speakers);
+    const written = tags.filter((tag) => tag && isWritten(tag)).length;
+    let outcome: 'written' | 'left-out' | 'part' | undefined;
+    if (tags.every(Boolean)) {
+      outcome = (written === tags.length && 'written') || (written === 0 && 'left-out') || 'part';
+    }
+    const lane = lanes?.[group];
+    const current = sampleIndex[group] ?? 0;
+    const sampleKey = (number: number) => `${group}-${number}`;
+    const playSample = (number: number) => {
+      setSampleIndex((chosen) => ({ ...chosen, [group]: number }));
+      player.play(sampleKey(number), samples[number]);
+    };
+    const isCurrent = player.sample === sampleKey(current);
+    const isPlaying = isCurrent && player.playing;
+    const played = isCurrent ? player.played : 0;
+    // Held down: the sample plays twice as fast, on from where it is, until the button is let go.
+    const holdSample = (number: number) => {
+      if (!(player.sample === sampleKey(number) && player.playing)) { playSample(number); }
+      player.setFast(true);
+      holdHint.learned();
+    };
+    // A sample started with a tap. The voice's first one: the hint about its other samples comes before the one
+    // about holding for 2× (only one hint at a time). Any other: the author has found the other samples.
+    const startSample = (number: number, holdHintAt: string | null) => {
+      playSample(number);
+      // Another voice's hint is about a sample that has just stopped.
+      if (samplesHint.at && samplesHint.at !== group) { samplesHint.hide(); }
+      if (number > 0) { samplesHint.learned(); }
+      const toOthers = number === 0 && samples.length > 1 && samplesHint.show(group);
+      if (!toOthers && holdHintAt) { holdHint.show(holdHintAt); }
+    };
+    const stop = () => {
+      player.pause();
+      holdHint.hide();
+      samplesHint.hide();
+    };
+    const time = duration(minutes);
+    const outcomeMessage = {
+      written: messages.timeWritten, 'left-out': messages.timeNotWritten, part: messages.timePartlyWritten,
+    };
+
+    return (
+      <li key={group} className="recording-voices__voice">
+        <div className="recording-voices__who">
+          <HoldButton
+            className={`recording-voices__play${isPlaying ? ' recording-voices__play--active' : ''}`}
+            style={{ '--recording-played': `${Math.round(played * 100)}%` } as CSSProperties}
+            aria-label={intl.formatMessage(isPlaying ? messages.pauseVoice : messages.playVoice, { voice })}
+            title={holdText}
+            hint={holdHint.at === choiceName(group) ? { text: holdText, leaving: holdHint.leaving } : null}
+            onTap={() => (isPlaying ? stop() : startSample(current, choiceName(group)))}
+            onHoldStart={() => holdSample(current)}
+            onHoldEnd={() => player.setFast(false)}
+          >
+            {isPlaying && player.fast
+              ? <span className="recording-voices__fast">{intl.formatMessage(messages.doubleSpeed)}</span>
+              : <Icon src={isPlaying ? Pause : PlayArrow} />}
+          </HoldButton>
+          <div className="recording-voices__info">
+            <h3 className="recording-voices__name">{voice}</h3>
+            <p className="recording-voices__meta">
+              {outcome ? intl.formatMessage(outcomeMessage[outcome], { time }) : time}
+            </p>
+          </div>
+        </div>
+
+        <div className="recording-voices__answer">
+          {(lanesLoading || lane || samples.length > 1) && (
+            <div className="recording-voices__track">
+              {lanesLoading && <div className="recording-voices__lane" />}
+              {lane && (
+                <VoiceLane
+                  bars={lane.bars}
+                  label={intl.formatMessage(messages.laneLabel, {
+                    voice, times: lane.times, first: clock(lane.first), last: clock(lane.last),
+                  })}
+                  outcome={outcome === 'part' ? undefined : outcome}
+                />
+              )}
+              {/* Tagged sample by sample, each sample's line has its own play button: marks only to show where. */}
+              {samples.length > 1 && (samplePlaces[group] || !answer.each) && (
+                <SampleMarks
+                  voice={voice}
+                  count={samples.length}
+                  places={samplePlaces[group] ?? null}
+                  over={lanesLoading || !!lane}
+                  current={current}
+                  onPlay={(number) => startSample(number, null)}
+                  others={samplesHint.at === group
+                    ? {
+                      text: intl.formatMessage(messages.otherSamples, {
+                        count: samples.length - 1,
+                        samples: intl.formatList(samples.slice(1).map((_url, other) => String(other + 2))),
+                      }),
+                      leaving: samplesHint.leaving,
+                    }
+                    : null}
+                />
+              )}
+            </div>
+          )}
+          {answer.each ? (
+            <SampleAnswers
+              name={choiceName(group)}
+              voice={voice}
+              count={samples.length}
+              tags={tags}
+              choices={choices}
+              playing={isPlaying ? current : null}
+              fast={player.fast}
+              hint={{ text: holdText, at: holdHint.at, leaving: holdHint.leaving }}
+              onPlay={(number) => (isPlaying && number === current
+                ? stop()
+                : startSample(number, sampleName(choiceName(group), number)))}
+              onHold={holdSample}
+              onRelease={() => player.setFast(false)}
+              onChange={(number, value) => chooseSample(speakers, number, value)}
+              disabled={saving}
+              showMissing={untagged.includes(group)}
+            >
+              {withPrayers && tags.includes('chanting') && (
+                <p className="recording-choice__note">
+                  {intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') })}
+                </p>
+              )}
+              {untagged.includes(group) && errorLine(messages.errorUntaggedSamples)}
+            </SampleAnswers>
+          ) : (
+            <>
+              <span id={`${choiceName(group)}-question`} className="sr-only">
+                {intl.formatMessage(messages.whoIsThisVoice, { voice })}
+              </span>
+              <ChoiceCards<SpeakerLabel>
+                inline
+                name={choiceName(group)}
+                labelledBy={`${choiceName(group)}-question`}
+                choices={choices}
+                value={answer.label ?? ''}
+                onChange={(value) => answered(group, () => ({ each: false, label: value }))}
+                disabled={saving}
+                note={answer.label === 'chanting' && withPrayers
+                  ? intl.formatMessage(messages.prayersNote, { names: prayerNames.join(', ') }) : undefined}
+                error={untagged.includes(group) && errorLine(messages.errorUntagged)}
+              />
+            </>
+          )}
+          {/* Under the answers it changes: one answer for the voice, or one for each sample. */}
+          {tagEachSample && samples.length > 1 && (
+            <Button
+              type="button"
+              variant="link"
+              size="inline"
+              className="recording-voices__each-toggle"
+              onClick={() => switchAnswer(speakers)}
+              disabled={saving}
+            >
+              {intl.formatMessage(answer.each ? messages.oneAnswer : messages.tagEachSample)}
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <form className="recording-voices" onSubmit={onSubmit} noValidate>
-      <div className="recording-voices__header">
+      <div>
         <h2 className="recording-voices__title">{intl.formatMessage(messages.title)}</h2>
-        <p className="recording-voices__intro">
-          {intl.formatMessage(messages.intro, { count: job.speakerGroups.length })}
-        </p>
+        {/* What to do, in a few words each; the last only when a voice has more than one sample. */}
+        <ol className="recording-voices__steps">
+          {[
+            {
+              icon: Headphones,
+              title: intl.formatMessage(messages.stepListen, { count: job.speakerGroups.length }),
+              note: severalSamples ? intl.formatMessage(messages.stepListenNote) : null,
+            },
+            {
+              icon: TaskAlt,
+              title: intl.formatMessage(messages.stepChoose),
+              note: intl.formatMessage(withPrayers ? messages.stepChooseNoteWithPrayers : messages.stepChooseNote),
+            },
+            ...(tagEachSample && severalSamples ? [{
+              icon: CallSplit,
+              title: intl.formatMessage(messages.stepEach),
+              note: intl.formatMessage(messages.stepEachNote),
+            }] : []),
+          ].map((step) => (
+            <li key={step.title} className="recording-voices__step">
+              <span className="recording-voices__step-icon" aria-hidden="true"><Icon src={step.icon} /></span>
+              <span className="recording-voices__step-text">
+                <span className="recording-voices__step-title">{step.title}</span>
+                {step.note && <span className="recording-voices__step-note">{step.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
       </div>
 
       {/* One player for every sample, so only one plays at a time. */}
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-      <audio
-        ref={player}
-        className="recording-voices__player"
-        onEnded={() => setPlaying(null)}
-        onError={() => {
-          // A sample that won't load has most likely expired: ask for fresh links.
-          if (player.current?.getAttribute('src')) { onSamplesExpired(); }
-          setPlaying(null);
-        }}
-      />
+      <audio className="recording-voices__player" {...player.audioProps} />
 
-      {blocks.length > 0 && (
-        <figure className="recording-voices__timeline">
-          <div
-            className={`recording-voices__strip${bars ? ' recording-voices__strip--wave' : ''}`}
-            role="img"
-            aria-label={intl.formatMessage(messages.timelineLabel)}
-          >
-            {blocks.map((block) => {
-              const silent = block.group === null;
-              const tag = silent ? undefined : labels[block.group as string];
-              const name = (silent && intl.formatMessage(messages.silence))
-                || (tag && labelName(tag))
-                || voiceName(block.group as string);
-              const classes = [
-                'recording-voices__block',
-                `recording-voices__block--${silent ? 'silence' : voiceIndex[block.group as string] % 4}`,
-                tag ? 'recording-voices__block--tagged' : '',
-                highlighted && block.group !== highlighted ? 'recording-voices__block--dim' : '',
-              ];
-              return (
-                <span
-                  key={block.start}
-                  className={classes.filter(Boolean).join(' ')}
-                  style={{ flexGrow: block.end - block.start }}
-                  title={`${name} · ${clock(block.start)}–${clock(block.end)}`}
-                >
-                  {/* Only blocks wide enough for a name show one; the rest show it on hover. */}
-                  <span className="recording-voices__block-name">
-                    {(block.end - block.start) / total >= LABEL_MIN_SHARE && name}
-                  </span>
-                  {bars && <Wave bars={bars.filter(({ at }) => at >= block.start && at < block.end)} />}
+      <div>
+        {(lanes || lanesLoading) && (
+          <div className="recording-voices__axis" aria-hidden="true">
+            <span className="recording-voices__file">{job.originalFilename}</span>
+            <div className="recording-voices__marks">
+              {lanes && marksFor(total).map((at) => (
+                <span key={at} className="recording-voices__mark" style={{ left: `${(at / total) * 100}%` }}>
+                  {clock(at)}
                 </span>
-              );
-            })}
+              ))}
+            </div>
           </div>
-          <figcaption className="recording-voices__axis" aria-hidden="true">
-            {marksFor(blocks.map((block) => block.start), total).map((at) => (
-              <span key={at} className="recording-voices__tick" style={{ left: `${(at / total) * 100}%` }}>
-                {clock(at)}
-              </span>
-            ))}
-          </figcaption>
-        </figure>
+        )}
+        <ul className="recording-voices__list">{job.speakerGroups.map(voiceRow)}</ul>
+        {job.speakerGroups.length > 1 && (
+          <p className="recording-voices__tip">{intl.formatMessage(messages.splitTip)}</p>
+        )}
+      </div>
+
+      {noChanting && (
+        <Alert variant="warning" className="recording-voices__alert recording-voices__alert--prayers">
+          {intl.formatMessage(messages.noChantingWarning)}
+        </Alert>
       )}
-
-      <ul className="recording-voices__list">
-        {job.speakerGroups.map(({ group, minutes, samples }) => {
-          const name = voiceName(group);
-          const invalid = untagged.includes(group);
-          const current = sampleIndex[group] ?? 0;
-          const url = samples[current];
-          const isPlaying = playing === url;
-          const selectId = `recording-voice-${group}`;
-          return (
-            <li
-              key={group}
-              className={`recording-voices__voice${invalid ? ' recording-voices__voice--invalid' : ''}`}
-              onMouseEnter={() => setHighlighted(group)}
-              onMouseLeave={() => setHighlighted(null)}
-              onFocus={() => setHighlighted(group)}
-              onBlur={() => setHighlighted(null)}
-            >
-              <button
-                type="button"
-                className={`recording-voices__play recording-voices__play--${voiceIndex[group] % 4}`}
-                aria-pressed={isPlaying}
-                aria-label={intl.formatMessage(isPlaying ? messages.pauseVoice : messages.playVoice, { voice: name })}
-                onClick={() => toggle(url)}
-              >
-                <Icon src={isPlaying ? Pause : PlayArrow} />
-              </button>
-
-              <div className="recording-voices__info">
-                <span className="recording-voices__name">{name}</span>
-                <span className="recording-voices__meta">
-                  {duration(minutes)}
-                  {samples.length > 1 && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      {intl.formatMessage(messages.sampleOf, { number: current + 1, count: samples.length })}
-                      <span aria-hidden="true"> · </span>
-                      <button
-                        type="button"
-                        className="recording-voices__another"
-                        onClick={() => hearAnother(group, samples)}
-                      >
-                        {intl.formatMessage(messages.hearAnother)}
-                      </button>
-                    </>
-                  )}
-                </span>
-              </div>
-
-              <div className="recording-voices__choice">
-                <Dropdown
-                  className="recording-voices__who"
-                  onSelect={(value: string | null) => value && choose(group, value as SpeakerLabel)}
-                >
-                  <Dropdown.Toggle
-                    id={selectId}
-                    variant="tertiary"
-                    disabled={saving}
-                    aria-invalid={invalid}
-                    aria-label={`${intl.formatMessage(messages.whoIsThisVoice, { voice: name })} ${
-                      labels[group] ? labelName(labels[group]) : ''}`.trim()}
-                    className={`recording-voices__who-toggle${labels[group] ? ' recording-voices__who-toggle--chosen' : ''}`}
-                  >
-                    {labels[group] ? labelName(labels[group]) : intl.formatMessage(messages.chooseWho)}
-                  </Dropdown.Toggle>
-                  <Dropdown.Menu className="recording-voices__who-menu">
-                    {LABELS.map(({ value, message, outcome }) => {
-                      const chosen = labels[group] === value;
-                      return (
-                        <Dropdown.Item
-                          key={value}
-                          as="button"
-                          type="button"
-                          eventKey={value}
-                          active={chosen}
-                          className="recording-voices__who-option"
-                        >
-                          <span className="recording-voices__who-text">
-                            <span className="recording-voices__who-label">{intl.formatMessage(message)}</span>
-                            <span className="recording-voices__who-outcome">{intl.formatMessage(outcome)}</span>
-                          </span>
-                          {chosen && <Icon src={Check} className="recording-voices__who-check" />}
-                        </Dropdown.Item>
-                      );
-                    })}
-                  </Dropdown.Menu>
-                </Dropdown>
-                {invalid && (
-                  <p className="recording-voices__error" role="alert">{intl.formatMessage(messages.errorUntagged)}</p>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-
-      <p className="recording-voices__tip">{intl.formatMessage(messages.splitTip)}</p>
 
       {error && <Alert variant="danger" className="recording-voices__alert">{error}</Alert>}
 
       <div className="recording-voices__footer">
-        <span className="recording-voices__summary">
-          {teacherMinutes > 0
-            ? intl.formatMessage(messages.teacherSummary, { duration: duration(teacherMinutes) })
-            : intl.formatMessage(messages.noTeacherYet)}
-        </span>
+        <p className="recording-voices__summary" role="status">
+          <span>
+            {teacherMinutes > 0 && chantingMinutes > 0 && intl.formatMessage(messages.teacherChantingSummary, {
+              duration: duration(teacherMinutes), chanting: duration(chantingMinutes),
+            })}
+            {teacherMinutes > 0 && chantingMinutes === 0
+              && intl.formatMessage(messages.teacherSummary, { duration: duration(teacherMinutes) })}
+            {teacherMinutes === 0 && intl.formatMessage(messages.noTeacherYet)}
+          </span>
+          {missing.length > 0 && missing.length < job.speakerGroups.length && (
+            <>{' '}<span>{intl.formatMessage(messages.stillToTag, { count: missing.length })}</span></>
+          )}
+        </p>
         <Button type="submit" variant="primary" className="recording-voices__submit" disabled={saving}>
           {intl.formatMessage(saving ? messages.saving : messages.submit)}
         </Button>

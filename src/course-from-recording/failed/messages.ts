@@ -6,25 +6,20 @@ const messages = defineMessages({
     defaultMessage: 'Processing stopped',
     description: 'Heading shown when processing a recording failed.',
   },
-  recording: {
-    id: 'studio-extension.courseFromRecording.failed.recording',
-    defaultMessage: 'Recording: {filename}',
-    description: 'Which recording failed.',
-  },
-  reason: {
-    id: 'studio-extension.courseFromRecording.failed.reason',
-    defaultMessage: 'What went wrong: {error}',
-    description: 'The error reported for the failed recording.',
-  },
   noReason: {
     id: 'studio-extension.courseFromRecording.failed.noReason',
-    defaultMessage: 'No reason was given.',
+    defaultMessage: 'Something went wrong. Please try again.',
     description: 'Shown when the failed job has no error message.',
   },
   retryHelp: {
     id: 'studio-extension.courseFromRecording.failed.retryHelp',
-    defaultMessage: 'Try again continues from the step that stopped, without uploading the file again.',
-    description: 'Explains what the Try again button does.',
+    defaultMessage: 'Try again picks up where it stopped.',
+    description: 'Explains what the Try again button does: it continues from the step that stopped, without uploading the file again.',
+  },
+  retrying: {
+    id: 'studio-extension.courseFromRecording.failed.retrying',
+    defaultMessage: 'Starting…',
+    description: 'Shown on the Try again button while the recording is put back in the queue.',
   },
   retry: {
     id: 'studio-extension.courseFromRecording.failed.retry',

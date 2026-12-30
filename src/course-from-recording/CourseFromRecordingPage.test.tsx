@@ -1,9 +1,13 @@
+import { mergeConfig } from '@edx/frontend-platform';
 import { IntlProvider } from '@edx/frontend-platform/i18n';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import {
+  act, render, screen, waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
+import { CourseHeaderContext } from '../course-header';
 import * as api from './data/api';
 import CourseFromRecordingPage from './CourseFromRecordingPage';
 import failedMessages from './failed/messages';
@@ -31,20 +35,29 @@ const text = (message: { defaultMessage?: string }) => message.defaultMessage as
 
 const COURSE_ID = 'course-v1:Sherab+tspc12+2026';
 
+// What the page puts in Studio's header (the app's setter).
+const setHeaderCourse = jest.fn();
+
 const renderAt = (path: string) => render(
-  <IntlProvider locale="en">
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/course-from-recording/:courseId" element={<CourseFromRecordingPage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
-  </IntlProvider>,
+  <CourseHeaderContext.Provider value={setHeaderCourse}>
+    <IntlProvider locale="en">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/course-from-recording/:courseId" element={<CourseFromRecordingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </IntlProvider>
+  </CourseHeaderContext.Provider>,
 );
 
-// Studio's answer: the latest job, and its upload limit.
-const latest = (job: api.Job | null) => ({ job, maxUploadMb: 2048 });
+const COURSE_NAME = 'Introduction to the Middle Way';
+
+// Studio's answer: the latest job, the course's name, and its upload limit.
+const latest = (job: api.Job | null, courseName: string | null = COURSE_NAME) => ({
+  job, courseName, maxUploadMb: 2048,
+});
 
 beforeEach(() => jest.resetAllMocks());
 
@@ -54,9 +67,19 @@ it('opens the upload screen for a course with no recording yet', async () => {
   renderAt(`/course-from-recording/${COURSE_ID}`);
 
   expect(screen.getByRole('heading', { name: messages.title.defaultMessage })).not.toBeNull();
-  expect(screen.getByText(`Course: ${COURSE_ID}`)).not.toBeNull();
-  expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+  expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
+  // The course is named in Studio's header, not on the page.
+  expect(setHeaderCourse).toHaveBeenLastCalledWith({ id: COURSE_ID, title: COURSE_NAME });
+  expect(screen.queryByText(COURSE_NAME)).toBeNull();
   expect(mockedApi.getLatestJob).toHaveBeenCalledWith(COURSE_ID);
+});
+
+it("names the course by its id in the header when Studio couldn't read its name", async () => {
+  mockedApi.getLatestJob.mockResolvedValue(latest(null, null));
+
+  renderAt(`/course-from-recording/${COURSE_ID}`);
+
+  await waitFor(() => expect(setHeaderCourse).toHaveBeenLastCalledWith({ id: COURSE_ID, title: COURSE_ID }));
 });
 
 const runningJob = (changes: Partial<api.Job> = {}) => ({
@@ -80,7 +103,7 @@ it('shows the progress of a recording being processed', async () => {
   expect(await screen.findByRole('heading', { name: progressMessages.transcribeTitle.defaultMessage })).not.toBeNull();
   expect(screen.getByText('40%')).not.toBeNull();
   expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(messages.stepTranscribe.defaultMessage);
-  expect(screen.queryByRole('button', { name: uploadMessages.submit.defaultMessage })).toBeNull();
+  expect(screen.queryByRole('heading', { name: uploadMessages.title.defaultMessage })).toBeNull();
 });
 
 describe('checking for progress', () => {
@@ -139,8 +162,8 @@ describe('a failed recording', () => {
 
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
-    expect(await screen.findByText('What went wrong: Monlam timed out')).not.toBeNull();
-    expect(screen.getByText('Recording: Day 1.mp3')).not.toBeNull();
+    expect(await screen.findByText('Monlam timed out')).not.toBeNull();
+    expect(screen.getByText('Day 1.mp3')).not.toBeNull();
   });
 
   it('can be tried again', async () => {
@@ -167,7 +190,7 @@ describe('a failed recording', () => {
     await user.click(screen.getByRole('button', { name: text(startOverMessages.confirm) }));
 
     expect(mockedApi.startOver).toHaveBeenCalledWith('job-1', false);
-    expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+    expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
     expect(mockedApi.retryJob).not.toHaveBeenCalled();
   });
 });
@@ -178,9 +201,13 @@ it('the step bar follows the answer to how many people speak', async () => {
   renderAt(`/course-from-recording/${COURSE_ID}`);
   const stepNames = () => [...document.querySelectorAll('.recording-steps__name')].map((name) => name.textContent);
 
-  expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
+  expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
   expect(stepNames()).not.toContain(messages.stepFindSpeakers.defaultMessage);
 
+  // The question comes once there is a recording. (jsdom has no object URLs, which its player needs.)
+  URL.createObjectURL = jest.fn(() => 'blob:recording');
+  URL.revokeObjectURL = jest.fn();
+  await user.upload(screen.getByTestId('recording-file-input'), new File(['audio'], 'Day 1.mp3', { type: 'audio/mpeg' }));
   await user.click(screen.getByLabelText(uploadMessages.multipleSpeakers.defaultMessage as string));
   expect(stepNames()).toContain(messages.stepFindSpeakers.defaultMessage);
 });
@@ -198,21 +225,23 @@ describe('starting over', () => {
   });
 
   const openConfirmation = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(await screen.findByRole('button', { name: text(startOverMessages.startOver) }));
+    // Start over is in the ⋯ menu beside the course name.
+    await user.click(await screen.findByRole('button', { name: text(messages.moreActions) }));
+    await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
     return screen.getByRole('region', { name: text(startOverMessages.title) });
   };
 
   it('is offered on every step after the upload, but not on the upload itself', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(runningJob()));
     renderAt(`/course-from-recording/${COURSE_ID}`);
-    expect(await screen.findByRole('button', { name: text(startOverMessages.startOver) })).not.toBeNull();
+    expect(await screen.findByRole('button', { name: text(messages.moreActions) })).not.toBeNull();
   });
 
   it('is not offered before there is a recording', async () => {
     mockedApi.getLatestJob.mockResolvedValue(latest(null));
     renderAt(`/course-from-recording/${COURSE_ID}`);
-    expect(await screen.findByRole('button', { name: uploadMessages.submit.defaultMessage })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: text(startOverMessages.startOver) })).toBeNull();
+    expect(await screen.findByRole('heading', { name: uploadMessages.title.defaultMessage })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
   });
 
   it('says what is deleted, and that transcribing again is paid for again', async () => {
@@ -259,14 +288,14 @@ describe('starting over', () => {
     expect(screen.getByText('Day 1.mp3')).not.toBeNull();
     expect((screen.getByLabelText(text(uploadMessages.teacherLabel)) as HTMLInputElement).value).toBe('Geshe Tenzin');
     expect((screen.getByLabelText(/^Year/) as HTMLInputElement).value).toBe('2024');
-    expect((screen.getByLabelText(text(uploadMessages.teacherLanguageLabel)) as HTMLSelectElement).value).toBe('bo');
+    expect((screen.getByLabelText(text(uploadMessages.languageTibetan)) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText(text(uploadMessages.oneSpeaker)) as HTMLInputElement).checked).toBe(true);
 
     await user.click(screen.getByRole('button', { name: text(uploadMessages.submitKept) }));
 
     expect(mockedApi.reuseRecording).toHaveBeenCalledWith('job-1', expect.objectContaining({
       teacher: 'Geshe Tenzin', multipleSpeakers: false, teacherLanguage: 'bo', year: 2024,
-    }));
+    }), undefined); // no prayer texts with one speaker
     expect(await screen.findByRole('heading', { name: progressMessages.queuedTitle.defaultMessage })).not.toBeNull();
   });
 
@@ -278,6 +307,9 @@ describe('starting over', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     await user.click(await screen.findByRole('button', { name: text(uploadMessages.useDifferentRecording) }));
+    // It is deleted for good, so the author is asked first.
+    expect(mockedApi.startOver).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: text(uploadMessages.discardConfirm) }));
 
     expect(mockedApi.startOver).toHaveBeenCalledWith('job-1', false);
     expect(await screen.findByText(text(uploadMessages.startedOver))).not.toBeNull();
@@ -335,11 +367,14 @@ describe('the course', () => {
 
   it('keeps the author’s changes when they look at Start over and come back', async () => {
     const user = userEvent.setup();
-    mockedApi.saveCourseDraft.mockImplementation(async (_id, saved) => saved);
+    mockedApi.saveCourseDraft.mockImplementation(async (_id, saved, revision = 0) => (
+      { courseDraft: saved, draftRevision: revision + 1 }
+    ));
     mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({ status: 'course_draft_ready', courseDraft })));
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     await user.type(await screen.findByDisplayValue('སྐྱབས་འགྲོ།'), 'ཆེན་པོ།');
+    await user.click(screen.getByRole('button', { name: text(messages.moreActions) }));
     await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
     await user.click(screen.getByRole('button', { name: text(startOverMessages.cancel) }));
 
@@ -348,16 +383,92 @@ describe('the course', () => {
     expect(mockedApi.saveCourseDraft.mock.calls[0][1].sections[0].lessons[0].title).toBe('སྐྱབས་འགྲོ།ཆེན་པོ།');
   });
 
-  it('shows the finished draft course, and starting over leaves it in the outline', async () => {
-    const user = userEvent.setup();
-    mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({
-      status: 'course_ready', courseDraft, courseApproved: true, courseSections: ['block-v1:s1'],
-    })));
+  const finished = () => runningJob({
+    status: 'course_ready', courseDraft, courseApproved: true, courseSections: ['block-v1:s1'],
+  });
+
+  it('shows the finished draft course, without Start over', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
     renderAt(`/course-from-recording/${COURSE_ID}`);
 
     expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
-    await user.click(screen.getByRole('button', { name: text(startOverMessages.startOver) }));
-    expect(screen.getByText(text(startOverMessages.courseStays))).not.toBeNull();
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
+    expect(document.querySelector('[aria-current="step"]')?.textContent).toContain(text(messages.stepDone));
+  });
+
+  it('adds another recording from the finished course, with an empty form', async () => {
+    const user = userEvent.setup();
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    await user.click(await screen.findByRole('button', { name: text(readyMessages.addAnother) }));
+
+    expect(screen.getByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+    expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull(); // not filled in from the last recording
+    const step = document.querySelector('[aria-current="step"]')?.textContent;
+    expect(step).toContain(text(messages.stepUpload));
+    expect(step).not.toContain(text(messages.stepDone)); // its steps start again
+    expect(screen.queryByRole('button', { name: text(messages.moreActions) })).toBeNull();
+  });
+
+  it('opens the upload form when the finished course’s sections have all been deleted since', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest({ ...finished(), sectionNumbers: [null] }));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: text(readyMessages.title) })).toBeNull();
+    expect(screen.queryByDisplayValue('Geshe Tenzin')).toBeNull();
+  });
+
+  it('still shows the finished course while some of its sections are there', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest({ ...finished(), sectionNumbers: [2] }));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+    expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
+  });
+
+  it('opens the upload form from Studio’s “Add a teaching recording” link', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(finished()));
+    renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+  });
+
+  describe('when the link is opened while a recording is still on its way in', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps showing that recording once it fails, not an empty form', async () => {
+      mockedApi.getLatestJob
+        .mockResolvedValueOnce(latest(runningJob()))
+        .mockResolvedValueOnce(latest(runningJob({ status: 'failed', statusLabel: 'Failed', error: 'Monlam is down.' })));
+      renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+      expect(await screen.findByText('40%')).not.toBeNull();
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+
+      expect(await screen.findByText(/Monlam is down\./)).not.toBeNull();
+      expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
+    });
+
+    it('keeps showing that recording once it is in the course', async () => {
+      mockedApi.getLatestJob
+        .mockResolvedValueOnce(latest(runningJob({ status: 'writing_course', statusLabel: 'Adding the course' })))
+        .mockResolvedValueOnce(latest(finished()));
+      renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+      expect(await screen.findByRole('heading', { name: text(progressMessages.buildTitle) })).not.toBeNull();
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+
+      expect(await screen.findByRole('heading', { name: text(readyMessages.title) })).not.toBeNull();
+      expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
+    });
+  });
+
+  it('shows a recording still on its way into the course instead of a new form', async () => {
+    mockedApi.getLatestJob.mockResolvedValue(latest(runningJob()));
+    renderAt(`/course-from-recording/${COURSE_ID}?add=1`);
+
+    expect(await screen.findByRole('heading', { name: text(progressMessages.transcribeTitle) })).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: text(uploadMessages.title) })).toBeNull();
   });
 
   it('keeps checking while the course is suggested or built', async () => {
@@ -365,4 +476,52 @@ describe('the course', () => {
     renderAt(`/course-from-recording/${COURSE_ID}`);
     expect(await screen.findByRole('heading', { name: text(progressMessages.suggestTitle) })).not.toBeNull();
   });
+});
+
+describe('the tab title', () => {
+  it.each([
+    [{ status: 'finding_speakers', progress: 42 }, '42% Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 0 }, 'Find voices | Example Academy'],
+    [{ status: 'finding_speakers', progress: 100 }, 'Find voices | Example Academy'],
+    [{ status: 'queued', progress: 0 }, 'Waiting | Example Academy'],
+    [{ status: 'needs_speaker_labels', progress: 100 }, 'Your turn: Tag voices | Example Academy'],
+    [{ status: 'failed', progress: 30 }, 'Stopped | Example Academy'],
+    [{ status: 'course_ready', progress: 100 }, 'Draft course ready | Example Academy'],
+  ])('says how the recording is doing: %o', async (changes, title) => {
+    mergeConfig({ SITE_NAME: 'Example Academy' });
+    const value = runningJob(changes as Partial<api.Job>);
+    mockedApi.getLatestJob.mockResolvedValue(latest({
+      ...value, details: { ...value.details, multipleSpeakers: true }, speakerGroups: [], courseSections: ['s1'], courseDraft: {},
+    }));
+
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    await waitFor(() => expect(document.title).toBe(title));
+  });
+
+  it('is left alone on the upload screen', async () => {
+    document.title = 'Course Authoring';
+    mockedApi.getLatestJob.mockResolvedValue(latest(null));
+    renderAt(`/course-from-recording/${COURSE_ID}`);
+
+    expect(await screen.findByRole('heading', { name: text(uploadMessages.title) })).not.toBeNull();
+    expect(document.title).toBe('Course Authoring');
+  });
+});
+
+it('keeps asking while the tab is in the background, less often', async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  mockedApi.getLatestJob.mockResolvedValue(latest(runningJob({ status: 'finding_speakers', progress: 20 })));
+  renderAt(`/course-from-recording/${COURSE_ID}`);
+  await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+
+  await act(async () => { await jest.advanceTimersByTimeAsync(14000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(1);
+  await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+  expect(mockedApi.getLatestJob).toHaveBeenCalledTimes(2);
+
+  hidden.mockRestore();
+  jest.useRealTimers();
 });

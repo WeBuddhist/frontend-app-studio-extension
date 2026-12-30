@@ -39,11 +39,11 @@ const messages = defineMessages({
   courseDraft: {
     id: 'studio-extension.courseFromRecording.startOver.courseDraft',
     defaultMessage: 'The suggested course and your changes to it',
-    description: 'Deleted when starting over: the course outline and lessons suggested from the transcript.',
+    description: 'Deleted when starting over: the course outline and subsections suggested from the transcript.',
   },
   courseStays: {
     id: 'studio-extension.courseFromRecording.startOver.courseStays',
-    defaultMessage: 'The lessons already added to the course outline stay there, with their audio. Delete them in the course outline if you don’t want them.',
+    defaultMessage: 'The subsections already added to the course outline stay there, with their audio. Delete them in the course outline if you don’t want them.',
     description: 'Shown when starting over after the course was written into Studio.',
   },
   progressSoFar: {

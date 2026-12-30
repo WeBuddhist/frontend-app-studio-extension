@@ -3,13 +3,48 @@ import { defineMessages } from '@edx/frontend-platform/i18n';
 const messages = defineMessages({
   title: {
     id: 'studio-extension.courseFromRecording.title',
-    defaultMessage: 'Create a course from a teaching recording',
-    description: 'Heading of the course-from-recording tool.',
+    defaultMessage: 'From a teaching recording',
+    description: 'Heading of the course-from-recording tool: its name in Studio’s “Create with a tool” menu.',
   },
-  courseLabel: {
-    id: 'studio-extension.courseFromRecording.courseLabel',
-    defaultMessage: 'Course: {courseId}',
-    description: 'Shows which course the recording will be turned into.',
+  tabTitle: {
+    id: 'studio-extension.courseFromRecording.tabTitle',
+    defaultMessage: '{status} | {siteName}',
+    description: 'Browser tab title while a recording is on its way into the course.',
+  },
+  tabProgress: {
+    id: 'studio-extension.courseFromRecording.tabProgress',
+    defaultMessage: '{percent}% {step}',
+    description: 'In the tab title: how far the step being worked on is, e.g. "42% Find voices".',
+  },
+  tabWaiting: {
+    id: 'studio-extension.courseFromRecording.tabWaiting',
+    defaultMessage: 'Waiting',
+    description: 'In the tab title: the recording waits for its turn.',
+  },
+  tabYourTurn: {
+    id: 'studio-extension.courseFromRecording.tabYourTurn',
+    defaultMessage: 'Your turn: {step}',
+    description: 'In the tab title: the author goes on with a step, e.g. "Your turn: Tag voices".',
+  },
+  tabStopped: {
+    id: 'studio-extension.courseFromRecording.tabStopped',
+    defaultMessage: 'Stopped',
+    description: 'In the tab title: something went wrong with the recording.',
+  },
+  tabReady: {
+    id: 'studio-extension.courseFromRecording.tabReady',
+    defaultMessage: 'Draft course ready',
+    description: 'In the tab title: the recording is in the course.',
+  },
+  moreActions: {
+    id: 'studio-extension.courseFromRecording.moreActions',
+    defaultMessage: 'More actions',
+    description: 'Accessible name of the ⋯ button beside the tool’s heading, which opens a menu with Start over.',
+  },
+  startOverDescription: {
+    id: 'studio-extension.courseFromRecording.startOverDescription',
+    defaultMessage: 'Delete what has been made and begin again',
+    description: 'Under "Start over" in the ⋯ menu: what it does.',
   },
   loading: {
     id: 'studio-extension.courseFromRecording.loading',
@@ -24,7 +59,7 @@ const messages = defineMessages({
   stepsLabel: {
     id: 'studio-extension.courseFromRecording.stepsLabel',
     defaultMessage: 'Steps',
-    description: 'Accessible name of the step bar at the top of the tool.',
+    description: 'Accessible name of the list of steps down the left of the tool.',
   },
   stepUpload: {
     id: 'studio-extension.courseFromRecording.stepUpload',
